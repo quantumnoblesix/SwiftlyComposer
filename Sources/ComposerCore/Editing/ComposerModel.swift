@@ -12,6 +12,13 @@ public struct ComposerModel: Sendable {
     var pendingFormats: [InlineFormat: Bool] = [:]
     var history = History()
 
+    /// Turns links into mentions when content is loaded with
+    /// ``setContent(html:)`` or ``setContent(markdown:)``. `nil` keeps links as links.
+    public var mentionDetector: (any MentionDetector)? = MatrixMentionDetector()
+
+    /// Extra prefixes that start a suggestion, e.g. `["!", "++"]`.
+    public var customSuggestionPatterns: [String] = []
+
     public init(document: Document = Document(), selection: TextRange? = nil) {
         self.document = document
         self.selection = (selection ?? .cursor(document.length)).clamped(to: document.length)
@@ -206,7 +213,7 @@ public struct ComposerModel: Sendable {
         case .codeBlock: return toggleCodeBlock()
         case .undo: return undo()
         case .redo: return redo()
-        case .bold, .italic, .underline, .strikethrough, .inlineCode: return makeUpdate(.keep)
+        case .link, .bold, .italic, .underline, .strikethrough, .inlineCode: return makeUpdate(.keep)
         }
     }
 
@@ -224,7 +231,7 @@ public struct ComposerModel: Sendable {
         return makeUpdate(.replaceAll(document, selection: selection))
     }
 
-    private var snapshot: History.Snapshot {
+    var snapshot: History.Snapshot {
         History.Snapshot(document: document, selection: selection)
     }
 
@@ -237,7 +244,12 @@ public struct ComposerModel: Sendable {
     // MARK: - Helpers
 
     func makeUpdate(_ textUpdate: ComposerUpdate.TextUpdate) -> ComposerUpdate {
-        ComposerUpdate(textUpdate: textUpdate, actionStates: actionStates)
+        ComposerUpdate(
+            textUpdate: textUpdate,
+            actionStates: actionStates,
+            linkAction: linkAction,
+            suggestion: suggestionPattern
+        )
     }
 
     /// Runs a block-level change as one undo step.

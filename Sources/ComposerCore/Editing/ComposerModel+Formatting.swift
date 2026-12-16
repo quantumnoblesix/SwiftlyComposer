@@ -33,6 +33,12 @@ extension ComposerModel {
             return paragraphs.allSatisfy { $0.containers.contains(.quote) } ? .reversed : .enabled
         case .codeBlock:
             return paragraphs.allSatisfy(\.isCodeBlock) ? .reversed : .enabled
+        case .link:
+            switch linkAction {
+            case .disabled: return .disabled
+            case .edit: return .reversed
+            case .create, .createWithText: return .enabled
+            }
         case .indent:
             return canIndent ? .enabled : .disabled
         case .unindent:
