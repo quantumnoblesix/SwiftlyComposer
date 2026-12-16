@@ -6,7 +6,7 @@
 /// item (`3.` for a list starting at 3), and ```` ``` ```` code line. The content follows:
 ///
 /// - Formats: `<b>`, `<i>`, `<u>`, `<s>`, `<code>`, and links as `<a href="…">`.
-/// - Line breaks: `<br>`. Mentions: `<@Display Name>`.
+/// - Line breaks: `<br>`. Mentions: `<@Display Name>`. Any other `<` is literal text.
 /// - Selection: `|` is a cursor; `{…}|` is a selected range.
 ///
 /// Example: `> - he<b>{llo}|</b>` is a bullet item in a quote with "llo" bold and selected.
@@ -166,12 +166,9 @@ enum DebugMarkup {
                 case "|":
                     selectionEnd = offset
                     if selectionStart == nil { selectionStart = offset }
-                case "<":
-                    guard let close = line[cursor...].firstIndex(of: ">") else {
-                        preconditionFailure("Unclosed tag in debug markup: \(rawLine)")
-                    }
-                    let tag = String(line[cursor..<close])
-                    cursor = line.index(after: close)
+                case "<" where readTag(in: line, from: cursor) != nil:
+                    let (tag, next) = readTag(in: line, from: cursor)!
+                    cursor = next
                     if tag == "br" {
                         inlines.append(.lineBreak)
                         offset += 1
@@ -186,8 +183,6 @@ enum DebugMarkup {
                         formats.remove(format)
                     } else if let format = format(named: tag) {
                         formats.insert(format)
-                    } else {
-                        preconditionFailure("Unknown tag <\(tag)> in debug markup")
                     }
                 default:
                     inlines.append(.text(String(character), TextStyle(formats: formats, link: link)))
@@ -199,6 +194,16 @@ enum DebugMarkup {
 
         let selection = selectionStart.map { TextRange(start: $0, end: selectionEnd ?? $0) }
         return (Document(paragraphs: paragraphs), selection)
+    }
+
+    /// Reads a known tag starting after `<`. Anything else is literal text.
+    private static func readTag(in line: Substring, from start: Substring.Index) -> (String, Substring.Index)? {
+        guard let close = line[start...].firstIndex(of: ">") else { return nil }
+        let tag = String(line[start..<close])
+        let name = tag.hasPrefix("/") ? String(tag.dropFirst()) : tag
+        let known = tag == "br" || tag.hasPrefix("@") || tag.hasPrefix("a href=\"") || tag == "/a"
+            || format(named: name) != nil
+        return known ? (tag, line.index(after: close)) : nil
     }
 
     private static func format(named name: String) -> InlineFormat? {
