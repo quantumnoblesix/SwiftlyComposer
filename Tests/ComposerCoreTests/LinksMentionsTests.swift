@@ -222,3 +222,18 @@ private let alice = Mention(kind: .user, url: "https://matrix.to/#/@alice:x.org"
         #expect(m.document == original)
     }
 }
+
+@Suite struct ReadmeExampleTests {
+    @Test func mentionExample() throws {
+        var composer = ComposerModel()
+        composer.replaceText("Hello")
+        composer.replaceText(" @ali")
+        let suggestion = try #require(composer.suggestionPattern)
+        #expect(suggestion.key == .at && suggestion.text == "ali")
+        composer.insertMention(
+            Mention(kind: .user, url: "https://matrix.to/#/@alice:example.org", displayText: "Alice"),
+            replacing: suggestion
+        )
+        #expect(composer.mentionsState.userIDs == ["@alice:example.org"])
+    }
+}

@@ -6,8 +6,8 @@ It aims to cover inline and block formatting, links, mentions, suggestions, slas
 HTML/Markdown output and a SwiftUI composer view.
 See [ROADMAP.md](ROADMAP.md) for the plan and progress.
 
-> **Status:** early development. The editing engine and HTML/Markdown interchange (`ComposerCore`)
-> are in place; links, mentions, suggestions and the UI layer are next.
+> **Status:** early development. The editing engine (`ComposerCore`) is feature-complete:
+> formatting, HTML/Markdown, links, mentions and suggestions. The UI layer is next.
 
 ## Requirements
 
@@ -18,7 +18,7 @@ See [ROADMAP.md](ROADMAP.md) for the plan and progress.
 
 | Product | Contents |
 |---|---|
-| `ComposerCore` | Platform-independent editing engine: document model, editing operations, action states, undo/redo, HTML and Markdown import/export |
+| `ComposerCore` | Platform-independent editing engine: document model, editing operations, action states, undo/redo, HTML and Markdown import/export, links, mentions, suggestions |
 | `SwiftlyComposer` | The composer UI (coming in M4); re-exports `ComposerCore` |
 
 ## Using the engine
@@ -43,6 +43,19 @@ composer.setContent(markdown: "**Hi** there\n- one\n- two")
 composer.html                 // "<p><strong>Hi</strong> there</p><ul><li>one</li><li>two</li></ul>"
 composer.content.html         // message HTML for `formatted_body`
 composer.content.markdown     // Markdown for `body`
+```
+
+Mentions and suggestions:
+
+```swift
+composer.replaceText(" @ali")
+if let suggestion = composer.suggestionPattern {      // .at, text "ali"
+    composer.insertMention(
+        Mention(kind: .user, url: "https://matrix.to/#/@alice:example.org", displayText: "Alice"),
+        replacing: suggestion
+    )
+}
+composer.mentionsState.userIDs                        // ["@alice:example.org"]
 ```
 
 ## Dependencies

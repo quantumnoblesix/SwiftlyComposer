@@ -42,14 +42,14 @@ Design rules:
 
 Known limits: Markdown can't express empty paragraphs or whitespace at the edges of formatted text, so both are lost on a Markdown round trip. Bare URLs stay plain text. Several paragraphs inside one HTML `<li>` import as separate items.
 
-### M3 — Links, mentions, suggestions
-- [ ] `LinkAction`: `createWithText` / `create` / `edit(url)` / `disabled`
-- [ ] `setLink(url)`, `setLinkWithText(url, text)`, `removeLinks`, URL normalisation (`https://`, `mailto:`)
-- [ ] Atomic mention nodes (user, room, @room) followed by an inserted NBSP, and insertion that replaces the typed suggestion
-- [ ] `MentionsState` (user IDs, room IDs, room aliases, `hasAtRoom`) for `m.mentions`
-- [ ] Permalink parsing (`matrix.to`, `matrix:` URIs) behind a pluggable `PermalinkParser`, so it isn't Matrix-only
-- [ ] Suggestion detection: `@`, `#`, `/` (only at offset 0), `:` (emoji), and custom triggers. It's skipped inside code and links.
-- [ ] `replaceTextSuggestion(_:appendSpace:)`, `setCommand(name:)`
+### M3 — Links, mentions, suggestions ✅
+- [x] `LinkAction`: `createWithText` / `create` / `edit(url:)` / `disabled`, plus a `.link` toolbar action state
+- [x] `setLink(_:)`, `setLink(_:text:)` (edits a link's text and URL together), `removeLinks()`, URL normalisation (`https://`, `mailto:`, keeps `matrix:` and other schemes)
+- [x] Atomic mention nodes (user, room, @room) followed by a space (one already there is reused), inserted in place of the typed suggestion. In code blocks the display text is inserted instead.
+- [x] `MentionsState` (user IDs, room IDs, room aliases, `hasAtRoomMention`) for `m.mentions`
+- [x] `MatrixPermalink` (`matrix.to` and `matrix:` URIs, event links) and a pluggable `MentionDetector`; HTML/Markdown import turns detected links into mentions
+- [x] Suggestion detection: `@`, `#`, `/` (only at offset 0), `:` (emoji), and custom prefixes (longest match wins). It's skipped for selections, inside code and links. Every `ComposerUpdate` carries the current suggestion and link action.
+- [x] `replaceText(of:with:appendSpace:)`, `setCommand(_:)`, `isComposingCommand` (to turn autocorrection off)
 
 ### M4 — UIKit/SwiftUI layer
 - [ ] `ComposerTextView` (TextKit 2) with custom-drawn quote and code-block backgrounds and side bars
