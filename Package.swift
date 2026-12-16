@@ -18,9 +18,15 @@ let package = Package(
         // The platform-independent editing engine on its own.
         .library(name: "ComposerCore", targets: ["ComposerCore"]),
     ],
+    dependencies: [
+        .package(url: "https://github.com/swiftlang/swift-markdown.git", from: "0.9.0"),
+    ],
     targets: [
         .target(
             name: "ComposerCore",
+            dependencies: [
+                .product(name: "Markdown", package: "swift-markdown"),
+            ],
             swiftSettings: swiftSettings
         ),
         .target(

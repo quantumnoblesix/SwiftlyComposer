@@ -7,13 +7,14 @@ public enum ListStyle: Hashable, Sendable {
 /// A block that encloses a paragraph.
 public enum BlockContainer: Hashable, Sendable {
     case quote
-    /// A list item of a list with the given style.
-    case list(ListStyle)
+    /// A list item of a list with the given style. `start` is the number of
+    /// the first item of an ordered list.
+    case list(ListStyle, start: Int = 1)
     /// A code block. Always the innermost container of a paragraph.
     case codeBlock
 
     var listStyle: ListStyle? {
-        if case .list(let style) = self { style } else { nil }
+        if case .list(let style, _) = self { style } else { nil }
     }
 }
 

@@ -3,20 +3,39 @@
 ///
 /// One line per paragraph. A line starts with its containers, outermost
 /// first and separated by spaces: `>` quote, `-` bullet item, `1.` numbered
-/// item, and ```` ``` ```` code line. The content follows:
+/// item (`3.` for a list starting at 3), and ```` ``` ```` code line. The content follows:
 ///
 /// - Formats: `<b>`, `<i>`, `<u>`, `<s>`, `<code>`, and links as `<a href="…">`.
-/// - Line breaks: `<br>`. Mentions: `<@Display Name>`.
+/// - Line breaks: `<br>`. Mentions: `<@Display Name>`. Any other `<` is literal text.
 /// - Selection: `|` is a cursor; `{…}|` is a selected range.
 ///
 /// Example: `> - he<b>{llo}|</b>` is a bullet item in a quote with "llo" bold and selected.
 enum DebugMarkup {
-    private static let tokens: [(String, BlockContainer)] = [
-        (">", .quote),
-        ("-", .list(.unordered)),
-        ("1.", .list(.ordered)),
-        ("```", .codeBlock),
-    ]
+    private static func token(for container: BlockContainer) -> String {
+        switch container {
+        case .quote: ">"
+        case .list(.unordered, _): "-"
+        case .list(.ordered, let start): "\(start)."
+        case .codeBlock: "```"
+        }
+    }
+
+    /// Reads one container token (`>`, `-`, `N.` or ```` ``` ````) followed by a space or the end of the line.
+    private static func readContainer(from line: inout Substring) -> BlockContainer? {
+        let word = line.prefix { $0 != " " }
+        let container: BlockContainer
+        switch word {
+        case ">": container = .quote
+        case "-": container = .list(.unordered)
+        case "```": container = .codeBlock
+        default:
+            guard word.hasSuffix("."), let start = Int(word.dropLast()) else { return nil }
+            container = .list(.ordered, start: start)
+        }
+        line = line.dropFirst(word.count)
+        if line.hasPrefix(" ") { line = line.dropFirst() }
+        return container
+    }
 
     private enum Tag: Equatable {
         case link(String)
@@ -108,9 +127,7 @@ enum DebugMarkup {
             markers(at: position)
             switchTags(to: [])
 
-            let prefix = paragraph.containers.map { container in
-                tokens.first { $0.1 == container }!.0
-            }.joined(separator: " ")
+            let prefix = paragraph.containers.map(token(for:)).joined(separator: " ")
             lines.append([prefix, content].filter { !$0.isEmpty }.joined(separator: " "))
             paragraphStart = position + 1
         }
@@ -130,20 +147,8 @@ enum DebugMarkup {
             var line = rawLine[...]
 
             var containers: [BlockContainer] = []
-            tokenLoop: while true {
-                for (token, container) in tokens {
-                    if line == token {
-                        containers.append(container)
-                        line = ""
-                        continue tokenLoop
-                    }
-                    if line.hasPrefix(token + " ") {
-                        containers.append(container)
-                        line = line.dropFirst(token.count + 1)
-                        continue tokenLoop
-                    }
-                }
-                break
+            while let container = readContainer(from: &line) {
+                containers.append(container)
             }
 
             var inlines: [Inline] = []
@@ -161,12 +166,9 @@ enum DebugMarkup {
                 case "|":
                     selectionEnd = offset
                     if selectionStart == nil { selectionStart = offset }
-                case "<":
-                    guard let close = line[cursor...].firstIndex(of: ">") else {
-                        preconditionFailure("Unclosed tag in debug markup: \(rawLine)")
-                    }
-                    let tag = String(line[cursor..<close])
-                    cursor = line.index(after: close)
+                case "<" where readTag(in: line, from: cursor) != nil:
+                    let (tag, next) = readTag(in: line, from: cursor)!
+                    cursor = next
                     if tag == "br" {
                         inlines.append(.lineBreak)
                         offset += 1
@@ -181,8 +183,6 @@ enum DebugMarkup {
                         formats.remove(format)
                     } else if let format = format(named: tag) {
                         formats.insert(format)
-                    } else {
-                        preconditionFailure("Unknown tag <\(tag)> in debug markup")
                     }
                 default:
                     inlines.append(.text(String(character), TextStyle(formats: formats, link: link)))
@@ -194,6 +194,16 @@ enum DebugMarkup {
 
         let selection = selectionStart.map { TextRange(start: $0, end: selectionEnd ?? $0) }
         return (Document(paragraphs: paragraphs), selection)
+    }
+
+    /// Reads a known tag starting after `<`. Anything else is literal text.
+    private static func readTag(in line: Substring, from start: Substring.Index) -> (String, Substring.Index)? {
+        guard let close = line[start...].firstIndex(of: ">") else { return nil }
+        let tag = String(line[start..<close])
+        let name = tag.hasPrefix("/") ? String(tag.dropFirst()) : tag
+        let known = tag == "br" || tag.hasPrefix("@") || tag.hasPrefix("a href=\"") || tag == "/a"
+            || format(named: name) != nil
+        return known ? (tag, line.index(after: close)) : nil
     }
 
     private static func format(named name: String) -> InlineFormat? {
