@@ -1,8 +1,10 @@
 extension Document {
     /// Creates a document from an HTML fragment, such as a Matrix
-    /// `formatted_body` or the output of ``html``.
-    public init(html: String) {
+    /// `formatted_body` or the output of ``html``. Links that
+    /// `mentionDetector` recognises become mentions.
+    public init(html: String, mentionDetector: (any MentionDetector)? = nil) {
         self.init(paragraphs: HTMLImporter.paragraphs(from: html))
+        if let mentionDetector { convertMentionLinks(using: mentionDetector) }
     }
 
     /// The content as HTML that ``init(html:)`` reads back unchanged:
@@ -37,7 +39,7 @@ extension ComposerModel {
     /// Replaces the content with an HTML fragment and clears the undo history.
     @discardableResult
     public mutating func setContent(html: String) -> ComposerUpdate {
-        setContent(Document(html: html))
+        setContent(Document(html: html, mentionDetector: mentionDetector))
     }
 
     /// The content as HTML that ``setContent(html:)`` reads back unchanged.
@@ -46,9 +48,36 @@ extension ComposerModel {
 
 extension Document {
     /// Creates a document from Markdown. Each line becomes a paragraph; see
-    /// ``markdown`` for the reverse.
-    public init(markdown: String) {
+    /// ``markdown`` for the reverse. Links that `mentionDetector` recognises
+    /// become mentions.
+    public init(markdown: String, mentionDetector: (any MentionDetector)? = nil) {
         self.init(paragraphs: MarkdownImporter.paragraphs(from: markdown))
+        if let mentionDetector { convertMentionLinks(using: mentionDetector) }
+    }
+
+    /// Replaces every whole link that `detector` recognises with a mention
+    /// showing the link's text.
+    mutating func convertMentionLinks(using detector: any MentionDetector) {
+        for index in paragraphs.indices where !paragraphs[index].isCodeBlock {
+            let inlines = paragraphs[index].inlines
+            var converted: [Inline] = []
+            var position = 0
+            while position < inlines.count {
+                guard let url = inlines[position].style?.link,
+                      let kind = detector.mentionKind(forURL: url) else {
+                    converted.append(inlines[position])
+                    position += 1
+                    continue
+                }
+                var text = ""
+                while position < inlines.count, case .text(let string, let style) = inlines[position], style.link == url {
+                    text += string
+                    position += 1
+                }
+                converted.append(.mention(Mention(kind: kind, url: url, displayText: text)))
+            }
+            paragraphs[index].inlines = converted.normalized()
+        }
     }
 
     /// The content as Markdown that ``init(markdown:)`` reads back, except for
@@ -68,7 +97,7 @@ extension ComposerModel {
     /// Replaces the content with Markdown and clears the undo history.
     @discardableResult
     public mutating func setContent(markdown: String) -> ComposerUpdate {
-        setContent(Document(markdown: markdown))
+        setContent(Document(markdown: markdown, mentionDetector: mentionDetector))
     }
 
     /// The content as Markdown that ``setContent(markdown:)`` reads back.

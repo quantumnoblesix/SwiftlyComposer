@@ -13,13 +13,9 @@ extension ComposerModel {
         }
 
         let end = document.location(of: range.end)
-        let next = document.paragraphs[end.paragraph].inlines.inline(atCodeUnit: end.offset)
-        let spaceFollows: Bool
-        if case .text(let string, _)? = next, string.first?.isWhitespace == true {
-            spaceFollows = true
-        } else {
-            spaceFollows = false
-        }
+        let endParagraph = document.paragraphs[end.paragraph]
+        let spaceFollows = end.offset < endParagraph.length
+            && endParagraph.renderedText.character(atUTF16Offset: end.offset)?.isWhitespace == true
 
         let update = replace(range, with: [.mention(mention)] + (spaceFollows ? [] : [.text(" ", .plain)]))
         guard spaceFollows else { return update }
@@ -112,5 +108,13 @@ extension ComposerModel {
     public var isComposingCommand: Bool {
         let text = document.paragraphs[0].renderedText
         return text.hasPrefix("/") && !text.hasPrefix("//")
+    }
+}
+
+extension String {
+    /// The character that starts at a UTF-16 offset.
+    func character(atUTF16Offset offset: Int) -> Character? {
+        let index = utf16.index(utf16.startIndex, offsetBy: offset)
+        return self[index...].first
     }
 }
