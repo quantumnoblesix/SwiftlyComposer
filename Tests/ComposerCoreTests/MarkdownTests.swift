@@ -157,6 +157,12 @@ import Testing
         #expect(Document(markdown: doc.markdown) == document("a\nb"))
     }
 
+    @Test func readmeExample() {
+        var m = ComposerModel()
+        m.setContent(markdown: "**Hi** there\n- one\n- two")
+        #expect(m.html == "<p><strong>Hi</strong> there</p><ul><li>one</li><li>two</li></ul>")
+    }
+
     @Test func composerContent() {
         var m = ComposerModel()
         m.setContent(markdown: "**hi**\nthere")

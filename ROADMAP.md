@@ -33,12 +33,14 @@ Design rules:
 - [x] Plain-text export
 - [x] Debug markup notation for tests (`> - he<b>{llo}|</b>`)
 
-### M2 — Interchange
-- [ ] Ordered list `start` number
-- [ ] HTML import (`strong/b`, `em/i`, `u`, `del/s`, `code`, `pre>code`, `blockquote`, `ol[start]/ul/li`, `a[href]`, `br`, `p`)
-- [ ] Editor HTML and **message HTML** export (top-level paragraphs become `<br />`, mentions become permalinks, and @room is plain text)
-- [ ] Markdown import and export (CommonMark + strikethrough), plus a message-markdown variant
-- [ ] `ComposerContent(markdown:html:)` for sending
+### M2 — Interchange ✅
+- [x] Ordered list `start` number
+- [x] HTML import with a forgiving built-in parser: `p`/`div`/headings, `br`, `strong/b`, `em/i`, `u/ins`, `del/s/strike`, `code`, `pre[>code]`, `blockquote`, `ol[start]/ul/li`, `a[href]`, mentions (`a[data-mention-type]`), character references. It skips `script`/`style` and `mx-reply` fallbacks.
+- [x] Editor HTML (round-trips) and **message HTML** export (top-level paragraphs become `<br />`, mentions become permalinks, and @room is plain text)
+- [x] Markdown import ([swift-markdown](https://github.com/swiftlang/swift-markdown)) and export (CommonMark + `~~strike~~` + `<u>`), plus a message-markdown variant
+- [x] `ComposerContent(markdown:html:)` for sending
+
+Known limits: Markdown can't express empty paragraphs or whitespace at the edges of formatted text, so both are lost on a Markdown round trip. Bare URLs stay plain text. Several paragraphs inside one HTML `<li>` import as separate items.
 
 ### M3 — Links, mentions, suggestions
 - [ ] `LinkAction`: `createWithText` / `create` / `edit(url)` / `disabled`

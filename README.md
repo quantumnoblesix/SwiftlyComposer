@@ -6,8 +6,8 @@ It aims to cover inline and block formatting, links, mentions, suggestions, slas
 HTML/Markdown output and a SwiftUI composer view.
 See [ROADMAP.md](ROADMAP.md) for the plan and progress.
 
-> **Status:** early development. The editing engine (`ComposerCore`) is in place; HTML/Markdown,
-> mentions and the UI layer are next.
+> **Status:** early development. The editing engine and HTML/Markdown interchange (`ComposerCore`)
+> are in place; links, mentions, suggestions and the UI layer are next.
 
 ## Requirements
 
@@ -18,7 +18,7 @@ See [ROADMAP.md](ROADMAP.md) for the plan and progress.
 
 | Product | Contents |
 |---|---|
-| `ComposerCore` | Platform-independent editing engine: document model, editing operations, action states, undo/redo |
+| `ComposerCore` | Platform-independent editing engine: document model, editing operations, action states, undo/redo, HTML and Markdown import/export |
 | `SwiftlyComposer` | The composer UI (coming in M4); re-exports `ComposerCore` |
 
 ## Using the engine
@@ -37,6 +37,17 @@ composer.plainText             // "Hello"
 
 Every mutating call returns a `ComposerUpdate` that tells the UI what to re-render and which
 toolbar actions are enabled, active or disabled.
+
+```swift
+composer.setContent(markdown: "**Hi** there\n- one\n- two")
+composer.html                 // "<p><strong>Hi</strong> there</p><ul><li>one</li><li>two</li></ul>"
+composer.content.html         // message HTML for `formatted_body`
+composer.content.markdown     // Markdown for `body`
+```
+
+## Dependencies
+
+- [swift-markdown](https://github.com/swiftlang/swift-markdown) (Apache-2.0) for Markdown parsing.
 
 ## Development
 
