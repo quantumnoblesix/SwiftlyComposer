@@ -43,3 +43,40 @@ extension ComposerModel {
     /// The content as HTML that ``setContent(html:)`` reads back unchanged.
     public var html: String { document.html }
 }
+
+extension Document {
+    /// Creates a document from Markdown. Each line becomes a paragraph; see
+    /// ``markdown`` for the reverse.
+    public init(markdown: String) {
+        self.init(paragraphs: MarkdownImporter.paragraphs(from: markdown))
+    }
+
+    /// The content as Markdown that ``init(markdown:)`` reads back, except for
+    /// empty paragraphs, which Markdown cannot express.
+    public var markdown: String {
+        MarkdownExporter.markdown(for: self, flavor: .editor)
+    }
+
+    /// The content as Markdown to send as a message `body`: readable as plain
+    /// text, with mentions written as their display text.
+    public var messageMarkdown: String {
+        MarkdownExporter.markdown(for: self, flavor: .message)
+    }
+}
+
+extension ComposerModel {
+    /// Replaces the content with Markdown and clears the undo history.
+    @discardableResult
+    public mutating func setContent(markdown: String) -> ComposerUpdate {
+        setContent(Document(markdown: markdown))
+    }
+
+    /// The content as Markdown that ``setContent(markdown:)`` reads back.
+    public var markdown: String { document.markdown }
+
+    /// The content to send: message Markdown for the `body` and message HTML
+    /// for the `formatted_body`.
+    public var content: ComposerContent {
+        ComposerContent(markdown: document.messageMarkdown, html: document.messageHTML)
+    }
+}
