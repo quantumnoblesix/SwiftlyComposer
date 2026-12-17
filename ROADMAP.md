@@ -51,17 +51,19 @@ Known limits: Markdown can't express empty paragraphs or whitespace at the edges
 - [x] Suggestion detection: `@`, `#`, `/` (only at offset 0), `:` (emoji), and custom prefixes (longest match wins). It's skipped for selections, inside code and links. Every `ComposerUpdate` carries the current suggestion and link action.
 - [x] `replaceText(of:with:appendSpace:)`, `setCommand(_:)`, `isComposingCommand` (to turn autocorrection off)
 
-### M4 — UIKit/SwiftUI layer
-- [ ] `ComposerTextView` (TextKit 2) with custom-drawn quote and code-block backgrounds and side bars
-- [ ] `ComposerView` (SwiftUI) + `ComposerViewModel` (`@Observable`)
-- [ ] Placeholder (also used as the accessibility label) and host-controlled focus
-- [ ] Sizing: `minHeight`, `maxCompressedHeight`, `maxExpandedHeight`, `isMaximised`, and `sizeThatFits` only (no published `idealHeight`)
-- [ ] Plain-text mode toggle (markdown ↔ model), keeping pills intact
-- [ ] Styling: `ComposerStyle` (text and link colours, fonts, `BlockStyle` for code and quote)
-- [ ] Mention rendering hook: `MentionRenderer` returns an attributed replacement or attachment pill
-- [ ] Key commands (`ComposerKeyCommand`, `.enter` for send), with default ⌘B / ⌘I / ⌘U shortcuts
-- [ ] Paste: an attachment `PasteHandler` for images and files, plus **rich HTML paste**
-- [ ] Autocorrection off while composing a `/command`
+### M4 — UIKit/SwiftUI layer ✅
+- [x] `ComposerTextView` (TextKit 2): list markers, quote side bars and code-block backgrounds are drawn by a custom layout fragment, never inserted as characters. An empty last paragraph (e.g. a new list item) gets its marker from an overlay view.
+- [x] `ComposerView` (SwiftUI) + `ComposerViewModel` (`@Observable`): action states, link action, suggestion, `isEmpty`, `isFocused`, `content`, `mentionsState`, and every model command
+- [x] Placeholder (also used as the accessibility label) and host-controlled focus (`focus()` / `unfocus()`)
+- [x] Sizing: `minHeight`, `maxCompressedHeight`, `maxExpandedHeight`, `isMaximised`, through `sizeThatFits` only (no published `idealHeight`)
+- [x] Plain-text mode toggle (Markdown ↔ model). Mentions show as Markdown links while editing Markdown and become pills again when switching back.
+- [x] Styling: `ComposerStyle` (fonts, text/link/marker colours, inline code, `BlockStyle` for code and quote, list indent), light and dark mode
+- [x] Mention rendering hook: `MentionRenderer` returns an attachment; `PillMentionRenderer` draws rounded pills
+- [x] Key commands (`ComposerKeyCommand`, `.enter` for send); ⌘B / ⌘I / ⌘U and the edit menu's format items go to the model
+- [x] Paste: a `pasteHandler` for images, videos and files, **rich HTML paste**, and copy/cut that put HTML and plain text on the pasteboard
+- [x] Undo/redo (⌘Z, shake) go to the model's history
+- [x] Autocorrection off while composing a `/command`
+- [x] Sync design: UIKit applies typing, autocorrection, dictation and IME input natively; committed changes are replayed on the model, which restyles in place. Return and paragraph-joining Backspace go to the model.
 
 ### M5 — System-keyboard robustness
 - [ ] Marked text / IME (CJK) reconciliation between text view and model
@@ -72,6 +74,7 @@ Known limits: Markdown can't express empty paragraphs or whitespace at the edges
 
 ### M6 — Quality and release
 - [x] Model test suite using a compact selection DSL (e.g. `<b>he{llo</b> wor}|ld`)
-- [ ] Snapshot tests for rendering, and XCUITests for typing flows
-- [ ] Example app
+- [x] UIKit sync tests and snapshot rendering on the iOS Simulator (`SwiftlyComposerTests`)
+- [ ] Snapshot reference images compared in CI, and XCUITests for typing flows
+- [x] Example app (`Example/`, generated with XcodeGen): toolbar, suggestions, link editor, Markdown mode
 - [ ] DocC documentation, CI (GitHub Actions), SemVer releases
