@@ -6,7 +6,8 @@ import UniformTypeIdentifiers
 @MainActor
 protocol ComposerTextViewHandler: AnyObject {
     func apply(_ action: ComposerAction)
-    func handleBackspaceAtStart() -> Bool
+    func handleReturn() -> Bool
+    func handleBackspaceAtParagraphStart() -> Bool
     func paste(from pasteboard: UIPasteboard)
     func copySelection(to pasteboard: UIPasteboard, cut: Bool) -> Bool
     func traitsDidChange()
@@ -96,8 +97,19 @@ public final class ComposerTextView: UITextView {
         }?.action()
     }
 
+    // The keyboard asks the delegate first, which handles Return and paragraph
+    // joins itself; these overrides cover input that skips the delegate, such
+    // as programmatic `insertText(_:)`.
+
+    public override func insertText(_ text: String) {
+        if text == "\n", markedTextRange == nil, handler?.handleReturn() == true {
+            return
+        }
+        super.insertText(text)
+    }
+
     public override func deleteBackward() {
-        if !isPlainTextMode, selectedRange == NSRange(location: 0, length: 0), handler?.handleBackspaceAtStart() == true {
+        if markedTextRange == nil, selectedRange.length == 0, handler?.handleBackspaceAtParagraphStart() == true {
             return
         }
         super.deleteBackward()

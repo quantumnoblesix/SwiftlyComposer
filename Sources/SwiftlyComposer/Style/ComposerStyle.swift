@@ -36,6 +36,7 @@ public struct ComposerStyle {
     /// Font for inline code and code blocks; bold and italic are applied on top.
     public var codeFont: UIFont
     public var inlineCodeBackground: UIColor
+    /// Use an opaque colour for backgrounds: blocks are drawn line by line.
     public var codeBlock: BlockStyle
     public var quote: BlockStyle
     /// Indentation of each list level; markers are drawn in this space.
@@ -52,7 +53,7 @@ public struct ComposerStyle {
         placeholderColor: UIColor = .placeholderText,
         codeFont: UIFont? = nil,
         inlineCodeBackground: UIColor = .secondarySystemFill,
-        codeBlock: BlockStyle = BlockStyle(decoration: .background, color: .secondarySystemFill, cornerRadius: 6, horizontalPadding: 8, verticalPadding: 6),
+        codeBlock: BlockStyle = BlockStyle(decoration: .background, color: ComposerStyle.codeBlockBackground, cornerRadius: 6, horizontalPadding: 8, verticalPadding: 6),
         quote: BlockStyle = BlockStyle(decoration: .sideBar(width: 3), color: .systemGray3, horizontalPadding: 10),
         listIndent: CGFloat = 24,
         listMarkerColor: UIColor = .secondaryLabel,
@@ -74,5 +75,11 @@ public struct ComposerStyle {
     }
 
     public static var standard: ComposerStyle { ComposerStyle() }
+
+    /// An opaque fill: code-block lines are drawn one by one, and a
+    /// translucent colour would darken where they meet.
+    public static let codeBlockBackground = UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor(white: 0.16, alpha: 1) : UIColor(white: 0.94, alpha: 1)
+    }
 }
 #endif

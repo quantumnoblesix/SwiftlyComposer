@@ -278,12 +278,24 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
 
     // MARK: - ComposerTextViewHandler
 
-    func handleBackspaceAtStart() -> Bool {
+    func handleReturn() -> Bool {
+        guard !viewModel.isPlainTextMode else { return false }
+        perform { $0.enter() }
+        return true
+    }
+
+    /// Backspace at the start of a paragraph leaves or outdents blocks, so the
+    /// model handles it instead of UIKit.
+    func handleBackspaceAtParagraphStart() -> Bool {
+        guard !viewModel.isPlainTextMode else { return false }
         commitPendingInput()
-        guard viewModel.model.selection == .cursor(0) else { return false }
-        let update = viewModel.model.backspace()
-        render(update)
-        return update.textUpdate != .keep
+        let model = viewModel.model
+        guard model.selection.isEmpty else { return false }
+        let cursor = model.selection.start
+        let paragraph = model.document.paragraphIndex(containing: cursor)
+        guard model.document.startOffset(ofParagraph: paragraph) == cursor else { return false }
+        perform { $0.backspace() }
+        return true
     }
 
     func paste(from pasteboard: UIPasteboard) {
@@ -302,7 +314,7 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
         guard !selection.isEmpty else { return false }
         let fragment = viewModel.model.document.slice(selection)
         pasteboard.setItems([[
-            UTType.html.identifier: fragment.html,
+            UTType.html.identifier: Data(fragment.html.utf8),
             UTType.utf8PlainText.identifier: fragment.plainText,
         ]])
         if cut {

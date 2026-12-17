@@ -39,5 +39,11 @@ let package = Package(
             dependencies: ["ComposerCore"],
             swiftSettings: swiftSettings
         ),
+        // UIKit tests: run them on an iOS simulator with xcodebuild.
+        .testTarget(
+            name: "SwiftlyComposerTests",
+            dependencies: ["SwiftlyComposer"],
+            swiftSettings: swiftSettings
+        ),
     ]
 )

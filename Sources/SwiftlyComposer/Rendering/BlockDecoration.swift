@@ -15,6 +15,8 @@ final class BlockDecoration: NSObject {
         var x: CGFloat
         var width: CGFloat
         var color: UIColor
+        /// Whether the block continues below, so the bar overlaps the next line.
+        var continues: Bool
     }
 
     struct Background: Equatable {
@@ -40,6 +42,8 @@ final class BlockDecoration: NSObject {
 
     var isEmpty: Bool { marker == nil && bars.isEmpty && backgrounds.isEmpty }
 
+    static let overlap: CGFloat = 1
+
     override func isEqual(_ object: Any?) -> Bool {
         guard let other = object as? BlockDecoration else { return false }
         return marker == other.marker && markerTrailingX == other.markerTrailingX
@@ -54,8 +58,10 @@ final class BlockDecoration: NSObject {
         UIGraphicsPushContext(context)
         defer { UIGraphicsPopContext() }
 
+        // Lines of the same block overlap by one point so no seam shows between them.
         for background in backgrounds {
-            let area = CGRect(x: rect.minX + background.x, y: rect.minY, width: rect.width - background.x, height: rect.height)
+            let height = rect.height + (background.roundsBottom ? 0 : Self.overlap)
+            let area = CGRect(x: rect.minX + background.x, y: rect.minY, width: rect.width - background.x, height: height)
             var corners: UIRectCorner = []
             if background.roundsTop { corners.formUnion([.topLeft, .topRight]) }
             if background.roundsBottom { corners.formUnion([.bottomLeft, .bottomRight]) }
@@ -68,7 +74,8 @@ final class BlockDecoration: NSObject {
         }
         for bar in bars {
             bar.color.setFill()
-            UIBezierPath(rect: CGRect(x: rect.minX + bar.x, y: rect.minY, width: bar.width, height: rect.height)).fill()
+            let height = rect.height + (bar.continues ? Self.overlap : 0)
+            UIBezierPath(rect: CGRect(x: rect.minX + bar.x, y: rect.minY, width: bar.width, height: height)).fill()
         }
         if let marker {
             let size = marker.size()
@@ -87,7 +94,7 @@ final class ComposerLayoutFragment: NSTextLayoutFragment {
 
     override var renderingSurfaceBounds: CGRect {
         guard decoration != nil else { return super.renderingSurfaceBounds }
-        let full = CGRect(x: -layoutFragmentFrame.minX, y: 0, width: containerWidth, height: layoutFragmentFrame.height)
+        let full = CGRect(x: -layoutFragmentFrame.minX, y: 0, width: containerWidth, height: layoutFragmentFrame.height + BlockDecoration.overlap)
         return super.renderingSurfaceBounds.union(full)
     }
 

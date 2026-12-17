@@ -117,7 +117,7 @@ struct ComposerRenderer {
             func decorate(with block: BlockStyle) {
                 switch block.decoration {
                 case .sideBar(let width):
-                    bars.append(.init(x: x, width: width, color: block.color.resolvedColor(with: traitCollection)))
+                    bars.append(.init(x: x, width: width, color: block.color.resolvedColor(with: traitCollection), continues: !isLast))
                     x += width + block.horizontalPadding
                 case .background:
                     backgrounds.append(.init(
@@ -148,7 +148,8 @@ struct ComposerRenderer {
             case .ordered:
                 text = "\(listItemNumber(in: paragraphs, at: index))."
             case .unordered:
-                text = ["•", "◦", "▪"][(paragraph.listDepth - 1) % 3]
+                // U+FE0E asks for the text (not emoji) presentation of the square.
+                text = ["•", "◦", "▪\u{FE0E}"][(paragraph.listDepth - 1) % 3]
             }
             marker = NSAttributedString(string: text, attributes: [
                 .font: style.font.withMonospacedDigits(),
