@@ -101,6 +101,27 @@ public final class ComposerViewModel {
         set { model.autoFormatting = newValue }
     }
 
+    // MARK: Voice messages
+
+    /// Records voice messages; ``ComposerBar`` shows a microphone button while
+    /// the field is empty when it is set. Use ``AudioRecorder`` or your own.
+    @ObservationIgnored public var voiceRecorder: (any VoiceMessageRecorder)? {
+        didSet { hasVoiceRecorder = voiceRecorder != nil }
+    }
+    /// Whether a recorder is set (observable mirror of ``voiceRecorder``).
+    public internal(set) var hasVoiceRecorder = false
+    /// Recording stops by itself after this long.
+    public var maximumVoiceMessageDuration: TimeInterval = 300
+    public internal(set) var voiceState: VoiceRecordingState = .idle
+    /// How long the current recording is.
+    public internal(set) var voiceElapsed: TimeInterval = 0
+    /// Recent input levels for the live waveform, oldest first.
+    public internal(set) var voiceLevels: [Float] = []
+    /// The last recording error, e.g. a denied microphone; ``ComposerBar`` shows an alert.
+    public var voiceError: VoiceRecordingError?
+    @ObservationIgnored var voiceTicker: Task<Void, Never>?
+    @ObservationIgnored let voicePlayer = VoicePlayer()
+
     /// Receives messages from ``send()``; ``ComposerBar`` sets it from its `onSend`.
     @ObservationIgnored public var onSend: ((ComposerMessage) -> Void)?
 
@@ -251,8 +272,15 @@ public final class ComposerViewModel {
     }
 
     /// Passes the content to ``onSend`` and empties the composer. An unchanged
-    /// edit just leaves edit mode.
+    /// edit just leaves edit mode. While previewing a voice message, sends it.
     public func send() {
+        if case .preview(let voiceMessage) = voiceState {
+            voicePlayer.stop()
+            onSend?(.voice(voiceMessage, mode: mode))
+            voiceState = .idle
+            mode = .newMessage
+            return
+        }
         if case .edit = mode, !canSend, isSendingAllowed {
             cancelMode()
             return
