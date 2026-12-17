@@ -32,8 +32,10 @@ public struct ComposerBar: View {
     private var header: ((ComposerMode) -> AnyView)?
     private var customSendButton: ((ComposerSendButton.Configuration) -> AnyView)?
     private var showsFormattingToggle = true
+    private var customWaveform: ((VoiceWaveformContext) -> AnyView)?
 
     /// - Parameters:
+    ///   - viewModel: The composer's state and commands.
     ///   - placeholder: Shown while the composer is empty; also its accessibility label.
     ///   - keyCommands: Extra hardware-keyboard shortcuts.
     ///   - pasteHandler: Receives pasted images, videos and files.
@@ -107,6 +109,13 @@ public struct ComposerBar: View {
         return bar
     }
 
+    /// Draws voice-message waveforms with your own view instead of ``ComposerTheme/waveform``.
+    public func voiceWaveform<Content: View>(@ViewBuilder _ content: @escaping (VoiceWaveformContext) -> Content) -> ComposerBar {
+        var bar = self
+        bar.customWaveform = { AnyView(content($0)) }
+        return bar
+    }
+
     /// Shows or hides the "Text formatting" toggle (in the "+" menu, or as its own button).
     public func formattingToggle(_ isShown: Bool) -> ComposerBar {
         var bar = self
@@ -123,7 +132,7 @@ public struct ComposerBar: View {
                     suggestions(suggestion)
                 }
                 HStack(alignment: .bottom, spacing: theme.metrics.spacing) {
-                    if viewModel.voiceState != .idle {
+                    if viewModel.voiceState != .idle, !isHoldingToRecord {
                         Button { viewModel.deleteVoiceRecording() } label: {
                             CircleIcon(image: theme.icons.deleteRecording, theme: theme, tint: theme.colors.destructive)
                         }
@@ -150,6 +159,7 @@ public struct ComposerBar: View {
         }
         .animation(.easeOut(duration: 0.2), value: viewModel.isFormattingToolbarVisible)
         .animation(.easeOut(duration: 0.2), value: viewModel.mode)
+        .animation(.spring(response: 0.32, dampingFraction: 0.62), value: trailingKind)
         .animation(.easeOut(duration: 0.15), value: viewModel.voiceState)
         .onAppear { viewModel.onSend = onSend }
         .alert(
@@ -242,9 +252,9 @@ public struct ComposerBar: View {
                 case .idle:
                     EmptyView()
                 case .recording:
-                    VoiceRecordingRow(viewModel: viewModel)
+                    VoiceRecordingRow(viewModel: viewModel, customWaveform: customWaveform)
                 case .preview(let message):
-                    VoicePreviewRow(viewModel: viewModel, message: message)
+                    VoicePreviewRow(viewModel: viewModel, message: message, customWaveform: customWaveform)
                 }
             }
         }
@@ -276,19 +286,40 @@ public struct ComposerBar: View {
         }
     }
 
+    /// Recording by holding the microphone, before it is locked.
+    private var isHoldingToRecord: Bool {
+        viewModel.voiceRecordingGesture == .hold && viewModel.voiceState == .recording && !viewModel.isVoiceRecordingLocked
+    }
+
+    private enum TrailingKind: Hashable {
+        case holdMicrophone, tapMicrophone, stop, send
+    }
+
+    /// Which button the trailing slot shows; changes animate as a morph.
+    private var trailingKind: TrailingKind {
+        let isEditing = if case .edit = viewModel.mode { true } else { false }
+        let offersMicrophone = viewModel.hasVoiceRecorder && !viewModel.canSend && !isEditing && !viewModel.isPlainTextMode
+        switch viewModel.voiceState {
+        case .idle where offersMicrophone:
+            return viewModel.voiceRecordingGesture == .hold ? .holdMicrophone : .tapMicrophone
+        case .recording where viewModel.voiceRecordingGesture == .hold:
+            return viewModel.isVoiceRecordingLocked ? .send : .holdMicrophone
+        case .recording:
+            return .stop
+        default:
+            return .send
+        }
+    }
+
     @ViewBuilder
     private func trailingButton(theme: ComposerTheme) -> some View {
-        let isEditing = if case .edit = viewModel.mode { true } else { false }
-        switch viewModel.voiceState {
-        case .recording:
-            Button {
-                Task { await viewModel.stopVoiceRecording() }
-            } label: {
-                CircleIcon(image: theme.icons.stopRecording, theme: theme, tint: theme.colors.destructive)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(theme.strings.stopRecording)
-        case .idle where viewModel.hasVoiceRecorder && !viewModel.canSend && !isEditing && !viewModel.isPlainTextMode:
+        let morph = AnyTransition.scale(scale: 0.3).combined(with: .opacity)
+        switch trailingKind {
+        case .holdMicrophone:
+            // One view for the whole hold, so the gesture survives recording starting.
+            VoiceHoldButton(viewModel: viewModel)
+                .transition(morph)
+        case .tapMicrophone:
             Button {
                 Task { await viewModel.startVoiceRecording() }
             } label: {
@@ -296,18 +327,45 @@ public struct ComposerBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(theme.strings.recordVoice)
-        default:
+            .transition(morph)
+        case .stop:
+            Button {
+                Task { await viewModel.stopVoiceRecording() }
+            } label: {
+                CircleIcon(image: theme.icons.stopRecording, theme: theme, tint: theme.colors.destructive)
+                    .background {
+                        Circle()
+                            .fill(theme.colors.destructive.opacity(0.18))
+                            .scaleEffect(1 + CGFloat(viewModel.voiceLevels.last ?? 0) * 0.5)
+                            .animation(.easeOut(duration: 0.12), value: viewModel.voiceLevels.last)
+                    }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(theme.strings.stopRecording)
+            .transition(morph)
+        case .send:
+            let isEditing = if case .edit = viewModel.mode { true } else { false }
+            let isRecordingLocked = viewModel.voiceState == .recording
             let isPreview = if case .preview = viewModel.voiceState { true } else { false }
             let configuration = ComposerSendButton.Configuration(
-                isEnabled: isPreview || viewModel.canSend || (isEditing && viewModel.isSendingAllowed),
+                isEnabled: isRecordingLocked || isPreview || viewModel.canSend || (isEditing && viewModel.isSendingAllowed),
                 isEditing: isEditing,
-                send: { viewModel.send() }
+                send: {
+                    if isRecordingLocked {
+                        Task { await viewModel.stopAndSendVoiceRecording() }
+                    } else {
+                        viewModel.send()
+                    }
+                }
             )
-            if let customSendButton {
-                customSendButton(configuration)
-            } else {
-                ComposerSendButton(configuration: configuration, theme: theme)
+            Group {
+                if let customSendButton {
+                    customSendButton(configuration)
+                } else {
+                    ComposerSendButton(configuration: configuration, theme: theme)
+                }
             }
+            .transition(morph)
         }
     }
 }

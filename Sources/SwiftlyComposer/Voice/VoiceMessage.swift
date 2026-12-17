@@ -41,6 +41,16 @@ public enum VoiceRecordingError: Error, Equatable {
     case failed(String)
 }
 
+/// How the microphone button records.
+public enum VoiceRecordingGesture: Sendable {
+    /// Tap to start, tap to stop, then preview.
+    case tap
+    /// Hold to record and release to send; slide left to cancel, slide up to
+    /// lock for hands-free recording (like WhatsApp and Telegram). A simple
+    /// tap also records hands-free.
+    case hold
+}
+
 /// Where the composer is in recording a voice message.
 public enum VoiceRecordingState: Equatable, Sendable {
     case idle

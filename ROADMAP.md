@@ -93,7 +93,8 @@ Goal: everything a production chat app needs around the editor — attachments, 
 - [x] `ComposerTheme`: brand colours, app fonts (Dynamic Type aware), icons, metrics, strings, mention pill style (capsule or bold text); iOS 26 Liquid Glass with a material fallback
 - [x] `ComposerBar`: glass field, "+" attachment menu (left of the field or inside it, custom label), custom or themed send button, formatting toolbar toggle, reply and edit banners, suggestion list, character limit counter, Return key behaviour (`.newline` / `.send`), Escape to cancel, drafts
 - [x] Voice messages: tap to record, live waveform and timer, preview with playback and scrubbing, cancel; built-in AVFoundation recorder behind `VoiceMessageRecorder` so apps can plug in Ogg/Opus
-- [ ] Example app on `ComposerBar`, UI tests, snapshots, docs
+- [x] Hold to record (slide to cancel, slide up to lock), animated microphone/send morph, six waveform styles and a custom waveform hook
+- [x] Example app on `ComposerBar` with a simulated microphone, UI tests, snapshots, docs
 
 ## Next
 - [ ] Run CI on GitHub and fix what it finds (the Linux job hasn't run yet)

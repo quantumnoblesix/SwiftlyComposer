@@ -4,18 +4,21 @@ A rich-text message composer for iOS, in SwiftUI.
 
 ## Overview
 
-`SwiftlyComposer` puts the `ComposerCore` editing engine behind a SwiftUI view. It supports
-inline and block formatting, links, mentions shown as pills, suggestions for users, rooms,
-commands and emoji, HTML and Markdown output, rich paste, undo, and a Markdown editing mode.
+`SwiftlyComposer` puts the `ComposerCore` editing engine behind SwiftUI views. ``ComposerBar``
+is a complete message bar: a Liquid Glass field with reply and edit banners, an attachment
+menu, the send button, a formatting toolbar, suggestions for mentions, commands and emoji, and
+voice messages. ``ComposerView`` is the bare text view for custom layouts.
+
 Typing goes through UIKit natively, so autocorrection, predictions, dictation and IME input
-behave as in any text view, and right-to-left paragraphs are laid out and decorated correctly.
+behave as in any text view; Markdown shortcuts such as `**bold**` or `- ` format as you type.
 
 ```swift
 @State private var composer = ComposerViewModel()
 
 var body: some View {
-    ComposerView(viewModel: composer, placeholder: "Message",
-                 keyCommands: [.enter { send() }])
+    ComposerBar(viewModel: composer, placeholder: "Message") { message in
+        send(message)
+    }
 }
 ```
 
@@ -24,11 +27,47 @@ var body: some View {
 ### Essentials
 
 - <doc:GettingStarted>
-- ``ComposerView``
+- ``ComposerBar``
 - ``ComposerViewModel``
+- ``ComposerView``
+
+### Messages, replies and drafts
+
+- ``ComposerMessage``
+- ``ComposerMode``
+- ``ComposerReply``
+- ``ComposerEdit``
+- ``ComposerDraft``
+- ``ReturnKeyBehavior``
+
+### Bar components
+
+- ``ComposerSendButton``
+- ``ComposerFormattingToolbar``
+- ``ComposerLinkEditor``
+- ``ComposerReplyBanner``
+- ``ComposerEditBanner``
+- ``ComposerSuggestionList``
+- ``ComposerSuggestionItem``
+- ``ComposerAccessoryPlacement``
+
+### Voice messages
+
+- ``VoiceMessage``
+- ``VoiceMessageRecorder``
+- ``AudioRecorder``
+- ``VoiceRecordingGesture``
+- ``VoiceRecordingState``
+- ``VoiceRecordingError``
+- ``VoiceWaveformView``
+- ``VoiceWaveformStyle``
+- ``VoiceWaveformContext``
 
 ### Appearance
 
+- ``ComposerTheme``
+- ``ComposerSurface``
+- ``ComposerStrings``
 - ``ComposerStyle``
 - ``BlockStyle``
 - ``MentionRenderer``

@@ -110,6 +110,13 @@ public final class ComposerViewModel {
     }
     /// Whether a recorder is set (observable mirror of ``voiceRecorder``).
     public internal(set) var hasVoiceRecorder = false
+    /// How the microphone button records: tap to toggle, or hold like WhatsApp and Telegram.
+    public var voiceRecordingGesture: VoiceRecordingGesture = .tap
+    /// Whether a held recording was locked to continue hands-free.
+    public internal(set) var isVoiceRecordingLocked = false
+    /// While holding to record: how far the finger moved towards cancelling (0–1) and locking (0–1).
+    var voiceCancelProgress: CGFloat = 0
+    var voiceLockProgress: CGFloat = 0
     /// Recording stops by itself after this long.
     public var maximumVoiceMessageDuration: TimeInterval = 300
     public internal(set) var voiceState: VoiceRecordingState = .idle

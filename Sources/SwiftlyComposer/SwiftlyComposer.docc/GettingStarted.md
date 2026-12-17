@@ -1,79 +1,88 @@
 # Getting started
 
-Add a composer to a chat screen, with a toolbar, suggestions and sending.
+Add a message bar to a chat screen, then make it look and behave like your app.
 
-## Add the composer
+## Add the bar
 
-Keep a ``ComposerViewModel`` in your view's state and show it with ``ComposerView``:
+Keep a ``ComposerViewModel`` in your view's state and show a ``ComposerBar`` at the bottom:
 
 ```swift
-struct ChatInput: View {
+struct ChatScreen: View {
     @State private var composer = ComposerViewModel()
 
     var body: some View {
-        HStack(alignment: .bottom) {
-            ComposerView(viewModel: composer, placeholder: "Message",
-                         keyCommands: [.enter { send() }])
-            Button("Send", action: send)
-                .disabled(composer.isEmpty)
+        Timeline()
+            .safeAreaInset(edge: .bottom) {
+                ComposerBar(viewModel: composer, placeholder: "Message") { message in
+                    switch message {
+                    case .text(let content, let mentions, let mode):
+                        send(markdown: content.markdown, html: content.html, mentions: mentions, mode: mode)
+                    case .voice(let voice, let mode):
+                        upload(voice.fileURL, duration: voice.duration, waveform: voice.waveform, mode: mode)
+                    }
+                }
+            }
+    }
+}
+```
+
+The bar empties itself after sending. Set ``ComposerViewModel/returnKeyBehavior`` to `.send`
+to send with Return; Shift-Return then starts a new paragraph on a hardware keyboard.
+
+## Attachments, suggestions and banners
+
+```swift
+ComposerBar(viewModel: composer, placeholder: "Message", onSend: send)
+    .attachmentMenu {
+        Button("Photo Library", systemImage: "photo") { showPhotos = true }
+        Button("File", systemImage: "doc") { showFiles = true }
+    }
+    .attachmentButton(placement: .insideField(.trailing))
+    .suggestions { suggestion in
+        ComposerSuggestionList(items: members(matching: suggestion), theme: composer.theme) { item in
+            composer.insertMention(mention(for: item), replacing: suggestion)
         }
     }
-
-    private func send() {
-        let content = composer.content         // Markdown body and HTML formatted_body
-        let mentions = composer.mentionsState   // for m.mentions
-        // … send the message …
-        composer.clear()
-    }
-}
 ```
 
-The view grows with its content between ``ComposerViewModel/minHeight`` and
-``ComposerViewModel/maxCompressedHeight``; set ``ComposerViewModel/isMaximised`` to give it
-``ComposerViewModel/maxExpandedHeight``. Call ``ComposerViewModel/focus()`` to show the keyboard.
+The "+" menu also offers "Text formatting", which shows the formatting toolbar. Call
+``ComposerViewModel/startReply(_:)`` or ``ComposerViewModel/startEditing(_:html:)`` to show
+the reply or edit banner; Escape or the banner's close button cancels. Replace the banners with
+``ComposerBar/header(_:)`` and the send button with ``ComposerBar/sendButton(_:)``.
 
-## Build a toolbar
+## Formatting
 
-``ComposerViewModel/actionStates`` holds the state of every formatting action at the
-selection: enabled, reversed (active) or disabled. Apply an action with
-``ComposerViewModel/apply(_:)``:
+Formatting is both automatic and manual. ``ComposerViewModel/autoFormatting`` converts
+Markdown shortcuts while typing: `- `, `1. ` and `> ` at the start of a line, three backticks
+and Return for a code block, and `**bold**`, `*italic*`, `~~strike~~` or backticks around
+text; set it to `[]` for manual formatting only. Manual formatting comes
+from the toolbar, the selection's "Format" menu and ⌘B / ⌘I / ⌘U.
+
+## Voice messages
+
+Set a recorder to show a microphone while the field is empty:
 
 ```swift
-let state = composer.actionStates[.bold] ?? .disabled
-Button("Bold") { composer.apply(.bold) }
-    .disabled(state == .disabled)
-    .background(state == .reversed ? Color.accentColor.opacity(0.2) : .clear)
+composer.voiceRecorder = AudioRecorder()      // AAC; or your own VoiceMessageRecorder
+composer.voiceRecordingGesture = .hold        // hold to record, like WhatsApp and Telegram
 ```
 
-For links, ``ComposerViewModel/linkAction`` says whether to ask for a URL, for a URL and text,
-or to offer editing an existing link; then call ``ComposerViewModel/setLink(_:)``,
-``ComposerViewModel/setLink(_:text:)`` or ``ComposerViewModel/removeLinks()``.
+With `.tap`, tap to start and stop, then listen before sending. With `.hold`, hold the
+microphone to record and release to send; slide left to cancel or up to lock and continue
+hands-free. A simple tap on the microphone also starts a hands-free recording.
 
-## Show suggestions
+## Make it yours
 
-When the user types `@ali`, `#ro`, `/sh` or `:smi`, ``ComposerViewModel/suggestion`` holds the
-pattern. Show matching items and complete the suggestion:
+A ``ComposerTheme`` sets fonts, colours, icons, metrics, strings and the surface (Liquid Glass
+on iOS 26 and later, a material or a solid colour):
 
 ```swift
-if let suggestion = composer.suggestion, suggestion.key == .at {
-    Button("Alice") {
-        composer.insertMention(
-            Mention(kind: .user, url: "https://matrix.to/#/@alice:example.org", displayText: "Alice"),
-            replacing: suggestion
-        )
-    }
-}
+var theme = ComposerTheme.with(font: ComposerStyle.font(named: "Satoshi-Regular", size: 16), accent: .teal)
+theme.surface = .solid(Color(.secondarySystemBackground))
+theme.waveform = .bottomBars
+theme.strings.send = String(localized: "Send")
+composer.theme = theme
+composer.mentionRenderer = PillMentionRenderer(appearance: .text(prefix: "@"))
 ```
 
-Use ``ComposerViewModel/setCommand(_:)`` for slash commands and
-``ComposerViewModel/replaceText(of:with:appendSpace:)`` for emoji.
-
-## Customise the look
-
-Pass a ``ComposerStyle`` to change fonts, colours, list indentation and the look of quotes and
-code blocks, and a ``MentionRenderer`` to draw mentions your own way, for example with avatars.
-
-## Handle pasted files
-
-Text and HTML are pasted into the composer. To receive pasted images, videos and files, pass a
-`pasteHandler` to ``ComposerView``.
+Draw waveforms your own way with ``ComposerBar/voiceWaveform(_:)``.

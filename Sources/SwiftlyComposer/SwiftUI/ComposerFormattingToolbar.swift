@@ -13,7 +13,10 @@ public struct ComposerFormattingToolbar: View {
     private let onClose: (() -> Void)?
     @State private var linkSheet: LinkSheet?
 
-    /// - Parameter onClose: Shows a close button that calls it.
+    /// - Parameters:
+    ///   - viewModel: The composer to format.
+    ///   - actions: The actions to show, in order.
+    ///   - onClose: Shows a close button that calls it.
     public init(viewModel: ComposerViewModel, actions: [ComposerAction] = Self.defaultActions, onClose: (() -> Void)? = nil) {
         self.viewModel = viewModel
         self.actions = actions

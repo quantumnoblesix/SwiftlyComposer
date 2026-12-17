@@ -24,7 +24,7 @@ protocol ComposerTextViewHandler: AnyObject {
 /// The TextKit 2 text view behind the composer.
 ///
 /// It draws list markers and block decorations through
-/// ``ComposerLayoutFragment``, routes ⌘B/⌘I/⌘U, undo, copy and paste to the
+/// a custom TextKit layout fragment, routes ⌘B/⌘I/⌘U, undo, copy and paste to the
 /// composer model, and offers custom key commands.
 public final class ComposerTextView: UITextView {
     weak var handler: ComposerTextViewHandler?

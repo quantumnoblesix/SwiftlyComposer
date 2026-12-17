@@ -23,6 +23,8 @@ public struct ComposerTheme {
     public var strings: ComposerStrings
     /// How the field, buttons and toolbar are filled.
     public var surface: ComposerSurface
+    /// How voice-message waveforms are drawn.
+    public var waveform: VoiceWaveformStyle
 
     public init(
         text: ComposerStyle = ComposerStyle(),
@@ -31,7 +33,8 @@ public struct ComposerTheme {
         metrics: Metrics = Metrics(),
         icons: Icons = Icons(),
         strings: ComposerStrings = ComposerStrings(),
-        surface: ComposerSurface = .glass
+        surface: ComposerSurface = .glass,
+        waveform: VoiceWaveformStyle = .bars
     ) {
         self.text = text
         self.colors = colors
@@ -40,6 +43,7 @@ public struct ComposerTheme {
         self.icons = icons
         self.strings = strings
         self.surface = surface
+        self.waveform = waveform
     }
 
     /// System fonts and colours, with Liquid Glass on iOS 26 and later.
@@ -176,6 +180,8 @@ public struct ComposerTheme {
         public var formatting: Image
         public var voice: Image
         public var stopRecording: Image
+        /// Shown above the microphone while holding to record.
+        public var lockRecording: Image
         public var deleteRecording: Image
         public var play: Image
         public var pause: Image
@@ -192,6 +198,7 @@ public struct ComposerTheme {
             formatting: Image = Image(systemName: "textformat"),
             voice: Image = Image(systemName: "mic.fill"),
             stopRecording: Image = Image(systemName: "stop.fill"),
+            lockRecording: Image = Image(systemName: "lock.fill"),
             deleteRecording: Image = Image(systemName: "trash"),
             play: Image = Image(systemName: "play.fill"),
             pause: Image = Image(systemName: "pause.fill"),
@@ -206,6 +213,7 @@ public struct ComposerTheme {
             self.formatting = formatting
             self.voice = voice
             self.stopRecording = stopRecording
+            self.lockRecording = lockRecording
             self.deleteRecording = deleteRecording
             self.play = play
             self.pause = pause
@@ -256,6 +264,9 @@ public struct ComposerStrings {
     public var play = "Play"
     public var pause = "Pause"
     public var cancel = "Cancel"
+    public var slideToCancel = "Slide to cancel"
+    /// The microphone's accessibility hint in hold mode.
+    public var holdToRecord = "Hold to record and release to send, or tap to record hands-free"
     public var editing = "Editing"
     /// `%@` is the name of the message's sender.
     public var replyingTo = "Replying to %@"

@@ -3,6 +3,31 @@
 All notable changes to this project are documented here. The project follows
 [Semantic Versioning](https://semver.org); while the version is 0.x, minor versions may change the API.
 
+## Unreleased
+
+### Composer bar
+- `ComposerBar`: a complete message bar with a Liquid Glass field (material fallback before iOS 26), reply and edit banners, suggestion list, character-limit counter, formatting toolbar and send button.
+- "+" attachment menu with app-provided items, placed left of the field or inside it, with a custom label.
+- Custom send button through `sendButton(_:)`; the microphone and send buttons morph with a spring animation.
+- Reply and edit modes (`startReply`, `startEditing`, `cancelMode`, Escape); unchanged edits aren't sent.
+- `returnKeyBehavior` (`.newline` / `.send`), character limit, drafts (`draft`, `restore`).
+
+### Formatting
+- Auto formatting while typing: `- `, `1. `, `> `, ```` ``` ```` and `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``; each switchable through `AutoFormatting`, and undoable.
+- A "Format" submenu in the selection's edit menu.
+
+### Voice messages
+- Tap to record (stop, listen, send) or hold to record (release to send, slide to cancel, slide up to lock; a tap records hands-free).
+- `AudioRecorder` (AAC) behind the `VoiceMessageRecorder` protocol, live waveform, preview with seeking, maximum duration.
+- Six waveform styles (`bars`, `bottomBars`, `line`, `envelope`, `dots`, `spectrum`) and a custom waveform hook.
+
+### Theming
+- `ComposerTheme`: colours, fonts (custom fonts that scale with Dynamic Type), icons, metrics, strings and surface.
+- Mention pills as capsules or as styled text (`PillMentionRenderer(appearance:)`).
+
+### Fixes
+- Glass is drawn behind the field: wrapping the text view in `glassEffect` made SwiftUI re-host it while focused and hang.
+
 ## 0.1.0 — 2026-12-17
 
 First release.
