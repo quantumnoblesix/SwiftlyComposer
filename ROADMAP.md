@@ -85,6 +85,16 @@ Known limits: Markdown can't express empty paragraphs or whitespace at the edges
 - [x] GitHub Actions CI: engine tests on macOS and Linux, iOS tests, UI tests, documentation
 - [x] SemVer releases with git-flow; first release 0.1.0
 
+### M7 — Chat-app composer bar
+Goal: everything a production chat app needs around the editor — attachments, replies and edits, suggestions, voice messages, theming.
+
+- [x] Auto formatting while typing: `- ` / `1. ` / `> ` / ```` ``` ```` blocks and `**bold**`, `*italic*`, `~~strike~~`, `` `code` `` inline, each switchable (`AutoFormatting`); undo restores the Markdown
+- [x] "Format" submenu in the selection edit menu (bold, italic, underline, strikethrough, code)
+- [ ] `ComposerTheme`: brand colours, app fonts (Dynamic Type aware), icons, metrics, strings, mention pill style (capsule or bold text); iOS 26 Liquid Glass with a material fallback
+- [ ] `ComposerBar`: field bubble, "+" attachment menu, custom/themed send button, formatting toolbar toggle, reply and edit banners, suggestion list, character limit counter, Return key behaviour (`.newline` / `.send`), drafts
+- [ ] Voice messages: tap to record, live waveform and timer, preview with playback and scrubbing, cancel; built-in AVFoundation recorder behind `VoiceMessageRecorder` so apps can plug in Ogg/Opus
+- [ ] Example app on `ComposerBar`, UI tests, snapshots, docs
+
 ## Next
 - [ ] Run CI on GitHub and fix what it finds (the Linux job hasn't run yet)
 - [ ] Device testing with Japanese/Chinese keyboards and dictation

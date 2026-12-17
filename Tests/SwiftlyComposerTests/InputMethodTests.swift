@@ -112,5 +112,29 @@ import UIKit
         #expect(composer.model.plainText == "Good morning ")
         expectInSync(composer)
     }
+
+    // MARK: - Auto formatting through the keyboard
+
+    @Test func markdownShortcutsConvertWhileTyping() {
+        let composer = makeComposer()
+        for character in "- **bold** text" {
+            composer.textView.insertText(String(character))
+        }
+        #expect(composer.model.markdown == "- **bold** text")
+        #expect(composer.model.document.paragraphs[0].containers == [.list(.unordered)])
+        expectInSync(composer)
+    }
+
+    @Test func editMenuOffersFormats() throws {
+        let composer = makeComposer()
+        composer.setContent(markdown: "**word** plain")
+        composer.textView.selectedRange = NSRange(location: 0, length: 4)
+        let range = try #require(composer.textView.selectedTextRange)
+        let menu = try #require(composer.textView.editMenu(for: range, suggestedActions: []))
+        let format = try #require(menu.children.compactMap { $0 as? UIMenu }.first { $0.title == "Format" })
+        let actions = format.children.compactMap { $0 as? UIAction }
+        #expect(actions.map(\.title) == ["Bold", "Italic", "Underline", "Strikethrough", "Code"])
+        #expect(actions.first?.state == .on)
+    }
 }
 #endif

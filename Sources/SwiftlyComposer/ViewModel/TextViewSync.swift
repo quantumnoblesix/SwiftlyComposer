@@ -380,6 +380,7 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
         rerender()
     }
 
+    var actionStates: [ComposerAction: ActionState] { viewModel.actionStates }
     var canUndo: Bool { viewModel.actionStates[.undo] == .enabled }
     var canRedo: Bool { viewModel.actionStates[.redo] == .enabled }
 
