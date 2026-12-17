@@ -23,6 +23,9 @@ struct ContentView: View {
     @State private var returnSends = false
     @State private var hasCharacterLimit = false
     @State private var attachmentPlacement = AttachmentPlacementOption.leading
+    @State private var holdToRecord = false
+    @State private var simulatedMicrophone = true
+    @State private var waveformShape = VoiceWaveformStyle.Shape.bars
 
     var body: some View {
         NavigationStack {
@@ -48,7 +51,7 @@ struct ContentView: View {
                 }
                 .onAppear {
                     composer.textView.accessibilityIdentifier = "composer"
-                    composer.voiceRecorder = AudioRecorder()
+                    composer.voiceRecorder = simulatedMicrophone ? SimulatedRecorder() : AudioRecorder()
                 }
                 .navigationTitle("SwiftlyComposer")
                 .navigationBarTitleDisplayMode(.inline)
@@ -63,10 +66,22 @@ struct ContentView: View {
                             Picker("+ button", selection: $attachmentPlacement) {
                                 ForEach(AttachmentPlacementOption.allCases) { Text($0.rawValue).tag($0) }
                             }
+                            Section("Voice messages") {
+                                Toggle("Hold to record", isOn: $holdToRecord)
+                                Toggle("Simulated microphone", isOn: $simulatedMicrophone)
+                                Picker("Waveform", selection: $waveformShape) {
+                                    ForEach(VoiceWaveformStyle.Shape.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                                }
+                            }
                             Button("Load sample") { composer.setContent(markdown: Self.sample) }
                         }
                     }
                 }
+                .onChange(of: holdToRecord) { composer.voiceRecordingGesture = holdToRecord ? .hold : .tap }
+                .onChange(of: simulatedMicrophone) {
+                    composer.voiceRecorder = simulatedMicrophone ? SimulatedRecorder() : AudioRecorder()
+                }
+                .onChange(of: waveformShape) { composer.theme.waveform = .preset(waveformShape) }
                 .onChange(of: returnSends) { composer.returnKeyBehavior = returnSends ? .send : .newline }
                 .onChange(of: hasCharacterLimit) { composer.characterLimit = hasCharacterLimit ? 50 : nil }
                 .onChange(of: usesBrandTheme) {

@@ -28,6 +28,7 @@ public struct ComposerSendButton: View {
             (configuration.isEditing ? theme.icons.confirmEdit : theme.icons.send)
                 .font(.system(size: size * 0.42, weight: .bold))
                 .foregroundStyle(theme.colors.onAccent)
+                .symbolEffect(.bounce, value: configuration.isEnabled)
                 .frame(width: size, height: size)
                 .composerProminentSurface(
                     theme.surface,

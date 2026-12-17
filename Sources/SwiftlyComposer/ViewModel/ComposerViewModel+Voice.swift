@@ -29,6 +29,9 @@ extension ComposerViewModel {
     /// Stops recording and shows the preview.
     public func stopVoiceRecording() async {
         guard let voiceRecorder, voiceState == .recording else { return }
+        isVoiceRecordingLocked = false
+        voiceCancelProgress = 0
+        voiceLockProgress = 0
         voiceTicker?.cancel()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         do {
@@ -41,8 +44,19 @@ extension ComposerViewModel {
         }
     }
 
+    /// Stops recording and sends the message right away (release in hold mode).
+    public func stopAndSendVoiceRecording() async {
+        await stopVoiceRecording()
+        if case .preview = voiceState {
+            send()
+        }
+    }
+
     /// Cancels the recording or deletes the previewed message.
     public func deleteVoiceRecording() {
+        isVoiceRecordingLocked = false
+        voiceCancelProgress = 0
+        voiceLockProgress = 0
         voiceTicker?.cancel()
         voicePlayer.stop()
         switch voiceState {
@@ -62,8 +76,19 @@ extension ComposerViewModel {
         voiceLevels.append(voiceRecorder.sampleLevel())
         if voiceLevels.count > 120 { voiceLevels.removeFirst(voiceLevels.count - 120) }
         if voiceElapsed >= maximumVoiceMessageDuration {
+            isVoiceRecordingLocked = false
             await stopVoiceRecording()
         }
+    }
+
+
+    /// Keeps a held recording going without the finger (slide up to lock).
+    public func lockVoiceRecording() {
+        guard voiceState == .recording, !isVoiceRecordingLocked else { return }
+        isVoiceRecordingLocked = true
+        voiceCancelProgress = 0
+        voiceLockProgress = 0
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 }
 #endif

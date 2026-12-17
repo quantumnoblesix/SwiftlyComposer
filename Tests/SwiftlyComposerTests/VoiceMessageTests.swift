@@ -113,5 +113,37 @@ final class FakeRecorder: VoiceMessageRecorder {
         #expect(Waveform.normalized(decibels: -160) == 0)
         #expect(VoiceWaveformView.resample([1, 1], to: 4) == [0, 0, 1, 1])
     }
+
+    @Test func lockKeepsRecordingAndSendStopsAndSends() async throws {
+        let composer = makeComposer()
+        let recorder = FakeRecorder()
+        composer.voiceRecorder = recorder
+        composer.voiceRecordingGesture = .hold
+        var sent: [ComposerMessage] = []
+        composer.onSend = { sent.append($0) }
+        await composer.startVoiceRecording()
+        composer.lockVoiceRecording()
+        #expect(composer.isVoiceRecordingLocked)
+        #expect(composer.voiceState == .recording)
+        recorder.time = 4
+        await composer.stopAndSendVoiceRecording()
+        #expect(composer.voiceState == .idle)
+        #expect(!composer.isVoiceRecordingLocked)
+        guard case .voice(let voice, _) = try #require(sent.first) else {
+            Issue.record("expected a voice message")
+            return
+        }
+        #expect(voice.duration == 4)
+    }
+
+    @Test func cancellingResetsLock() async {
+        let composer = makeComposer()
+        composer.voiceRecorder = FakeRecorder()
+        await composer.startVoiceRecording()
+        composer.lockVoiceRecording()
+        composer.deleteVoiceRecording()
+        #expect(!composer.isVoiceRecordingLocked)
+        #expect(composer.voiceState == .idle)
+    }
 }
 #endif

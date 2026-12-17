@@ -11,6 +11,7 @@
 		5B22E4B77372D19ABB1C3815 /* SwiftlyComposer in Frameworks */ = {isa = PBXBuildFile; productRef = EF07B5CEB6B69CF87CE5CE83 /* SwiftlyComposer */; };
 		6B1801DCC45B53803D3B0473 /* ExampleApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B40CFC6C73697DE63A406C7 /* ExampleApp.swift */; };
 		780B113DCF1AF13DBCA4D976 /* ComposerUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC8310E0E45A4F1381703C8 /* ComposerUITests.swift */; };
+		A3E2E7704F59316DFA83D040 /* SimulatedRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE2427D4A8BE01D1977ED3A8 /* SimulatedRecorder.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -29,6 +30,7 @@
 		50608893B9B25F7C15696DF2 /* SwiftlyComposer */ = {isa = PBXFileReference; lastKnownFileType = folder; name = SwiftlyComposer; path = ..; sourceTree = SOURCE_ROOT; };
 		9773116B3FDCD4EB299CF32B /* SwiftlyComposerExample.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SwiftlyComposerExample.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		97D0262B095DF947737722DF /* SuggestionList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuggestionList.swift; sourceTree = "<group>"; };
+		AE2427D4A8BE01D1977ED3A8 /* SimulatedRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimulatedRecorder.swift; sourceTree = "<group>"; };
 		DEC8310E0E45A4F1381703C8 /* ComposerUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerUITests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -56,6 +58,7 @@
 			isa = PBXGroup;
 			children = (
 				3B40CFC6C73697DE63A406C7 /* ExampleApp.swift */,
+				AE2427D4A8BE01D1977ED3A8 /* SimulatedRecorder.swift */,
 				97D0262B095DF947737722DF /* SuggestionList.swift */,
 			);
 			path = Sources;
@@ -174,6 +177,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				6B1801DCC45B53803D3B0473 /* ExampleApp.swift in Sources */,
+				A3E2E7704F59316DFA83D040 /* SimulatedRecorder.swift in Sources */,
 				2F208571443A78ED513EA573 /* SuggestionList.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

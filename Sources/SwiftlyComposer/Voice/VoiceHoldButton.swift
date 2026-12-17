@@ -1,0 +1,194 @@
+#if canImport(UIKit)
+import SwiftUI
+
+/// The microphone button in hold mode: hold to record, release to send,
+/// slide left to cancel, slide up to lock.
+struct VoiceHoldButton: View {
+    let viewModel: ComposerViewModel
+
+    @State private var isHolding = false
+    @State private var startedAt = Date.distantPast
+    @State private var translation: CGSize = .zero
+    /// The drag already cancelled or locked; ignore it until the finger lifts.
+    @State private var isDragFinished = false
+
+    static let cancelDistance: CGFloat = 120
+    static let lockDistance: CGFloat = 70
+
+    var body: some View {
+        let theme = viewModel.theme
+        let size = theme.metrics.buttonSize
+        let level = CGFloat(viewModel.voiceLevels.last ?? 0)
+
+        ZStack {
+            if isHolding {
+                // A ring that breathes with the input level.
+                Circle()
+                    .fill(theme.colors.accent.opacity(0.22))
+                    .frame(width: size * 2.2, height: size * 2.2)
+                    .scaleEffect(0.8 + level * 0.6)
+                    .animation(.easeOut(duration: 0.12), value: level)
+                    .transition(.scale(scale: 0.2).combined(with: .opacity))
+            }
+            Group {
+                if isHolding {
+                    theme.icons.voice
+                        .font(.system(size: size * 0.42, weight: .semibold))
+                        .foregroundStyle(theme.colors.onAccent)
+                        .frame(width: size, height: size)
+                        .background(theme.colors.accent, in: Circle())
+                } else {
+                    CircleIcon(image: theme.icons.voice, theme: theme)
+                }
+            }
+            .scaleEffect(isHolding ? 1.6 : 1)
+        }
+        .frame(width: size, height: size)
+        .offset(x: isHolding ? min(0, translation.width) : 0, y: isHolding ? min(0, translation.height) * 0.5 : 0)
+        .overlay(alignment: .top) {
+            if isHolding {
+                LockIndicator(progress: viewModel.voiceLockProgress, theme: theme)
+                    .offset(y: -size * 2.6)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if viewModel.showsHoldHint {
+                Text(theme.strings.holdToRecord)
+                    .font(theme.fonts.caption)
+                    .fixedSize()
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .composerSurface(theme.surface, in: Capsule())
+                    .offset(y: -size - 8)
+                    .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .bottomTrailing)))
+            }
+        }
+        .animation(.spring(response: 0.3, dampingFraction: 0.65), value: isHolding)
+        .animation(.easeOut(duration: 0.2), value: viewModel.showsHoldHint)
+        .contentShape(Circle())
+        .gesture(holdGesture)
+        .accessibilityElement()
+        .accessibilityLabel(theme.strings.recordVoice)
+        .accessibilityHint(theme.strings.holdToRecord)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction {
+            // VoiceOver can't hold and slide: toggle a locked recording instead.
+            Task {
+                await viewModel.startVoiceRecording()
+                viewModel.lockVoiceRecording()
+            }
+        }
+    }
+
+    private var holdGesture: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .onChanged { value in
+                if !isHolding, !isDragFinished {
+                    begin()
+                }
+                guard isHolding else { return }
+                translation = value.translation
+                viewModel.voiceCancelProgress = min(1, max(0, -value.translation.width / Self.cancelDistance))
+                viewModel.voiceLockProgress = min(1, max(0, -value.translation.height / Self.lockDistance))
+                if viewModel.voiceCancelProgress >= 1 {
+                    cancel()
+                } else if viewModel.voiceLockProgress >= 1 {
+                    lock()
+                }
+            }
+            .onEnded { _ in
+                defer { isDragFinished = false }
+                guard isHolding else { return }
+                isHolding = false
+                translation = .zero
+                if Date.now.timeIntervalSince(startedAt) < 0.35 {
+                    viewModel.deleteVoiceRecording()
+                    showHint()
+                } else {
+                    Task { await viewModel.stopAndSendVoiceRecording() }
+                }
+            }
+    }
+
+    private func begin() {
+        isHolding = true
+        startedAt = .now
+        translation = .zero
+        Task {
+            await viewModel.startVoiceRecording()
+            // Released (or cancelled) before recording could start, e.g. during the permission prompt.
+            if !isHolding, !viewModel.isVoiceRecordingLocked, viewModel.voiceState == .recording {
+                viewModel.deleteVoiceRecording()
+            }
+        }
+    }
+
+    private func cancel() {
+        isHolding = false
+        isDragFinished = true
+        translation = .zero
+        viewModel.deleteVoiceRecording()
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+    }
+
+    private func lock() {
+        isHolding = false
+        isDragFinished = true
+        translation = .zero
+        viewModel.lockVoiceRecording()
+    }
+
+    private func showHint() {
+        viewModel.showsHoldHint = true
+        Task {
+            try? await Task.sleep(for: .seconds(1.6))
+            viewModel.showsHoldHint = false
+        }
+    }
+}
+
+/// The lock above the microphone; it fills as the finger slides up.
+struct LockIndicator: View {
+    let progress: CGFloat
+    let theme: ComposerTheme
+
+    var body: some View {
+        VStack(spacing: 4) {
+            theme.icons.lockRecording
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(progress > 0.6 ? theme.colors.accent : theme.colors.secondaryText)
+            Image(systemName: "chevron.up")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(theme.colors.secondaryText)
+                .offset(y: -progress * 6)
+        }
+        .frame(width: 36, height: 64 - progress * 18)
+        .composerSurface(theme.surface, in: Capsule())
+        .scaleEffect(1 + progress * 0.12)
+        .animation(.easeOut(duration: 0.1), value: progress)
+    }
+}
+
+/// "‹ Slide to cancel", sliding and fading with the finger.
+struct SlideToCancelLabel: View {
+    let progress: CGFloat
+    let theme: ComposerTheme
+    @State private var nudge = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 12, weight: .bold))
+                .offset(x: nudge ? -4 : 0)
+                .animation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true), value: nudge)
+            Text(theme.strings.slideToCancel)
+        }
+        .font(theme.fonts.caption)
+        .foregroundStyle(theme.colors.secondaryText)
+        .opacity(1 - progress)
+        .offset(x: -progress * 40)
+        .onAppear { nudge = true }
+    }
+}
+#endif

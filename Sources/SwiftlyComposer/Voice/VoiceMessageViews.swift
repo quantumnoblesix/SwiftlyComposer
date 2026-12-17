@@ -19,10 +19,30 @@ struct VoiceRecordingRow: View {
             Text(Duration.seconds(viewModel.voiceElapsed).formatted(.time(pattern: .minuteSecond)))
                 .font(theme.fonts.caption)
                 .foregroundStyle(theme.colors.secondaryText)
-            if let customWaveform {
-                customWaveform(VoiceWaveformContext(levels: viewModel.voiceLevels, progress: nil, isRecording: true, seek: nil))
+            if viewModel.voiceRecordingGesture == .hold, !viewModel.isVoiceRecordingLocked {
+                Spacer(minLength: 0)
+                SlideToCancelLabel(progress: viewModel.voiceCancelProgress, theme: theme)
+                Spacer(minLength: 0)
             } else {
-                VoiceWaveformView(levels: viewModel.voiceLevels, style: theme.waveform, color: theme.colors.waveform)
+                if let customWaveform {
+                    customWaveform(VoiceWaveformContext(levels: viewModel.voiceLevels, progress: nil, isRecording: true, seek: nil))
+                } else {
+                    VoiceWaveformView(levels: viewModel.voiceLevels, style: theme.waveform, color: theme.colors.waveform)
+                }
+                if viewModel.isVoiceRecordingLocked {
+                    // Locked: stop to listen before sending.
+                    Button {
+                        Task { await viewModel.stopVoiceRecording() }
+                    } label: {
+                        theme.icons.stopRecording
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(theme.colors.destructive)
+                            .frame(width: 24, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(theme.strings.stopRecording)
+                }
             }
         }
         .frame(height: viewModel.style.font.lineHeight)

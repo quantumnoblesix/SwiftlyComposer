@@ -180,6 +180,8 @@ public struct ComposerTheme {
         public var formatting: Image
         public var voice: Image
         public var stopRecording: Image
+        /// Shown above the microphone while holding to record.
+        public var lockRecording: Image
         public var deleteRecording: Image
         public var play: Image
         public var pause: Image
@@ -196,6 +198,7 @@ public struct ComposerTheme {
             formatting: Image = Image(systemName: "textformat"),
             voice: Image = Image(systemName: "mic.fill"),
             stopRecording: Image = Image(systemName: "stop.fill"),
+            lockRecording: Image = Image(systemName: "lock.fill"),
             deleteRecording: Image = Image(systemName: "trash"),
             play: Image = Image(systemName: "play.fill"),
             pause: Image = Image(systemName: "pause.fill"),
@@ -210,6 +213,7 @@ public struct ComposerTheme {
             self.formatting = formatting
             self.voice = voice
             self.stopRecording = stopRecording
+            self.lockRecording = lockRecording
             self.deleteRecording = deleteRecording
             self.play = play
             self.pause = pause
@@ -260,6 +264,8 @@ public struct ComposerStrings {
     public var play = "Play"
     public var pause = "Pause"
     public var cancel = "Cancel"
+    public var slideToCancel = "Slide to cancel"
+    public var holdToRecord = "Hold to record, release to send"
     public var editing = "Editing"
     /// `%@` is the name of the message's sender.
     public var replyingTo = "Replying to %@"
