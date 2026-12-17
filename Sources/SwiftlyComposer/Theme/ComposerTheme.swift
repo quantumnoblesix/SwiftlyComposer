@@ -1,0 +1,340 @@
+#if canImport(UIKit)
+import SwiftUI
+import UIKit
+
+/// The complete look of a composer: the text inside the field (``ComposerStyle``)
+/// and the chrome around it, such as the field surface, buttons, banners and
+/// toolbar.
+///
+/// ```swift
+/// var theme = ComposerTheme.standard
+/// theme.text.font = ComposerStyle.font(named: "Satoshi-Regular", size: 16)
+/// theme.colors.accent = Color("BrandTeal")
+/// theme.surface = .solid(Color(.secondarySystemBackground))
+/// let composer = ComposerViewModel(theme: theme)
+/// ```
+public struct ComposerTheme {
+    /// Fonts and colours of the text inside the field.
+    public var text: ComposerStyle
+    public var colors: Colors
+    public var fonts: Fonts
+    public var metrics: Metrics
+    public var icons: Icons
+    public var strings: ComposerStrings
+    /// How the field, buttons and toolbar are filled.
+    public var surface: ComposerSurface
+
+    public init(
+        text: ComposerStyle = ComposerStyle(),
+        colors: Colors = Colors(),
+        fonts: Fonts = Fonts(),
+        metrics: Metrics = Metrics(),
+        icons: Icons = Icons(),
+        strings: ComposerStrings = ComposerStrings(),
+        surface: ComposerSurface = .glass
+    ) {
+        self.text = text
+        self.colors = colors
+        self.fonts = fonts
+        self.metrics = metrics
+        self.icons = icons
+        self.strings = strings
+        self.surface = surface
+    }
+
+    /// System fonts and colours, with Liquid Glass on iOS 26 and later.
+    public static var standard: ComposerTheme { ComposerTheme() }
+
+    /// A theme whose field text and chrome use the same font family.
+    /// `font` is the field's font; banners and captions are derived from it.
+    public static func with(font: UIFont, accent: Color = .accentColor) -> ComposerTheme {
+        var theme = ComposerTheme()
+        theme.text.font = font
+        theme.text.codeFont = .monospacedSystemFont(ofSize: font.pointSize * 0.94, weight: .regular)
+        theme.fonts = Fonts(derivedFrom: font)
+        theme.colors.accent = accent
+        return theme
+    }
+
+    // MARK: - Parts
+
+    public struct Colors {
+        /// Send button, "+" button, active toolbar items and recording controls.
+        public var accent: Color
+        /// Icons and text on top of ``accent``.
+        public var onAccent: Color
+        /// Secondary text: banners, timers, counters.
+        public var secondaryText: Color
+        /// Disabled buttons.
+        public var disabled: Color
+        /// Delete and recording indicators; the character counter at the limit.
+        public var destructive: Color
+        /// Background of the bar behind the field, or `nil` for none.
+        public var barBackground: Color?
+        /// Fill of reply and edit banners inside the field.
+        public var bannerBackground: Color
+        /// Border drawn around the field, or `nil` for none.
+        public var fieldBorder: Color?
+        /// Waveform bars of voice messages.
+        public var waveform: Color
+
+        public init(
+            accent: Color = .accentColor,
+            onAccent: Color = .white,
+            secondaryText: Color = .secondary,
+            disabled: Color = Color(.tertiaryLabel),
+            destructive: Color = .red,
+            barBackground: Color? = nil,
+            bannerBackground: Color = Color(.tertiarySystemFill),
+            fieldBorder: Color? = nil,
+            waveform: Color = .primary
+        ) {
+            self.accent = accent
+            self.onAccent = onAccent
+            self.secondaryText = secondaryText
+            self.disabled = disabled
+            self.destructive = destructive
+            self.barBackground = barBackground
+            self.bannerBackground = bannerBackground
+            self.fieldBorder = fieldBorder
+            self.waveform = waveform
+        }
+    }
+
+    /// Fonts of the chrome. The field's own font is ``ComposerStyle/font``.
+    public struct Fonts {
+        public var bannerTitle: Font
+        public var bannerBody: Font
+        public var caption: Font
+        public var suggestionTitle: Font
+        public var suggestionSubtitle: Font
+
+        public init(
+            bannerTitle: Font = .subheadline.weight(.semibold),
+            bannerBody: Font = .subheadline,
+            caption: Font = .caption.monospacedDigit(),
+            suggestionTitle: Font = .body.weight(.semibold),
+            suggestionSubtitle: Font = .caption
+        ) {
+            self.bannerTitle = bannerTitle
+            self.bannerBody = bannerBody
+            self.caption = caption
+            self.suggestionTitle = suggestionTitle
+            self.suggestionSubtitle = suggestionSubtitle
+        }
+
+        /// Chrome fonts in the family of `font`, scaling with Dynamic Type.
+        public init(derivedFrom font: UIFont) {
+            func scaled(_ size: CGFloat, _ weight: UIFont.Weight, _ style: UIFont.TextStyle) -> Font {
+                let descriptor = font.fontDescriptor.addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: weight]])
+                let base = UIFont(descriptor: descriptor, size: size)
+                return Font(UIFontMetrics(forTextStyle: style).scaledFont(for: base))
+            }
+            let size = font.pointSize
+            self.init(
+                bannerTitle: scaled(size * 0.88, .semibold, .subheadline),
+                bannerBody: scaled(size * 0.88, .regular, .subheadline),
+                caption: scaled(size * 0.75, .medium, .caption1).monospacedDigit(),
+                suggestionTitle: scaled(size, .semibold, .body),
+                suggestionSubtitle: scaled(size * 0.75, .regular, .caption1)
+            )
+        }
+    }
+
+    public struct Metrics {
+        /// Corner radius of the field; `nil` makes it a capsule while it has one line.
+        public var fieldCornerRadius: CGFloat?
+        /// Space between the field's edge and its text.
+        public var fieldPadding: EdgeInsets
+        /// Size of the round buttons next to the field.
+        public var buttonSize: CGFloat
+        /// Space between the field and the buttons.
+        public var spacing: CGFloat
+        /// Space around the whole bar.
+        public var barPadding: EdgeInsets
+
+        public init(
+            fieldCornerRadius: CGFloat? = nil,
+            fieldPadding: EdgeInsets = EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14),
+            buttonSize: CGFloat = 38,
+            spacing: CGFloat = 8,
+            barPadding: EdgeInsets = EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
+        ) {
+            self.fieldCornerRadius = fieldCornerRadius
+            self.fieldPadding = fieldPadding
+            self.buttonSize = buttonSize
+            self.spacing = spacing
+            self.barPadding = barPadding
+        }
+    }
+
+    public struct Icons {
+        public var send: Image
+        public var attach: Image
+        public var formatting: Image
+        public var voice: Image
+        public var stopRecording: Image
+        public var deleteRecording: Image
+        public var play: Image
+        public var pause: Image
+        public var close: Image
+        public var edit: Image
+        public var reply: Image
+        /// Icons of formatting toolbar actions.
+        public var actions: [ComposerAction: Image]
+
+        public init(
+            send: Image = Image(systemName: "arrow.up"),
+            attach: Image = Image(systemName: "plus"),
+            formatting: Image = Image(systemName: "textformat"),
+            voice: Image = Image(systemName: "mic.fill"),
+            stopRecording: Image = Image(systemName: "stop.fill"),
+            deleteRecording: Image = Image(systemName: "trash"),
+            play: Image = Image(systemName: "play.fill"),
+            pause: Image = Image(systemName: "pause.fill"),
+            close: Image = Image(systemName: "xmark"),
+            edit: Image = Image(systemName: "pencil"),
+            reply: Image = Image(systemName: "arrowshape.turn.up.left.fill"),
+            actions: [ComposerAction: Image] = Icons.defaultActionIcons
+        ) {
+            self.send = send
+            self.attach = attach
+            self.formatting = formatting
+            self.voice = voice
+            self.stopRecording = stopRecording
+            self.deleteRecording = deleteRecording
+            self.play = play
+            self.pause = pause
+            self.close = close
+            self.edit = edit
+            self.reply = reply
+            self.actions = actions
+        }
+
+        public static let defaultActionIcons: [ComposerAction: Image] = [
+            .bold: Image(systemName: "bold"),
+            .italic: Image(systemName: "italic"),
+            .underline: Image(systemName: "underline"),
+            .strikethrough: Image(systemName: "strikethrough"),
+            .inlineCode: Image(systemName: "chevron.left.forwardslash.chevron.right"),
+            .link: Image(systemName: "link"),
+            .unorderedList: Image(systemName: "list.bullet"),
+            .orderedList: Image(systemName: "list.number"),
+            .indent: Image(systemName: "increase.indent"),
+            .unindent: Image(systemName: "decrease.indent"),
+            .quote: Image(systemName: "text.quote"),
+            .codeBlock: Image(systemName: "curlybraces"),
+            .undo: Image(systemName: "arrow.uturn.backward"),
+            .redo: Image(systemName: "arrow.uturn.forward"),
+        ]
+    }
+}
+
+/// How the composer's field, buttons and toolbar are filled.
+public enum ComposerSurface {
+    /// Liquid Glass on iOS 26 and later; a regular material before.
+    case glass
+    /// A material on every iOS version.
+    case material(Material)
+    /// A flat colour.
+    case solid(Color)
+}
+
+/// Every user-visible string of the composer, in English by default.
+public struct ComposerStrings {
+    public var send = "Send"
+    public var confirmEdit = "Save"
+    public var attach = "Add attachment"
+    public var formatting = "Text formatting"
+    public var recordVoice = "Record voice message"
+    public var stopRecording = "Stop recording"
+    public var deleteRecording = "Delete recording"
+    public var play = "Play"
+    public var pause = "Pause"
+    public var cancel = "Cancel"
+    public var editing = "Editing"
+    /// `%@` is the name of the message's sender.
+    public var replyingTo = "Replying to %@"
+    public var addLink = "Add link"
+    public var editLink = "Edit link"
+    public var removeLink = "Remove link"
+    public var linkURL = "URL"
+    public var linkText = "Text"
+    public var save = "Save"
+    public var microphoneDenied = "Allow microphone access in Settings to record voice messages."
+    /// `%1$d` is the number of characters, `%2$d` the limit.
+    public var characterCount = "%1$d/%2$d"
+    public var formatMenu = "Format"
+    public var bold = "Bold"
+    public var italic = "Italic"
+    public var underline = "Underline"
+    public var strikethrough = "Strikethrough"
+    public var inlineCode = "Code"
+    public var link = "Link"
+    public var bulletedList = "Bulleted list"
+    public var numberedList = "Numbered list"
+    public var indent = "Indent"
+    public var unindent = "Unindent"
+    public var quote = "Quote"
+    public var codeBlock = "Code block"
+    public var undo = "Undo"
+    public var redo = "Redo"
+
+    public init() {}
+
+    /// The accessibility label of a toolbar action.
+    public func label(for action: ComposerAction) -> String {
+        switch action {
+        case .bold: bold
+        case .italic: italic
+        case .underline: underline
+        case .strikethrough: strikethrough
+        case .inlineCode: inlineCode
+        case .link: link
+        case .unorderedList: bulletedList
+        case .orderedList: numberedList
+        case .indent: indent
+        case .unindent: unindent
+        case .quote: quote
+        case .codeBlock: codeBlock
+        case .undo: undo
+        case .redo: redo
+        }
+    }
+
+    var formatMenuTitles: FormatMenuTitles {
+        FormatMenuTitles(menu: formatMenu, bold: bold, italic: italic, underline: underline, strikethrough: strikethrough, inlineCode: inlineCode)
+    }
+}
+
+// MARK: - Surfaces
+
+extension View {
+    /// Fills the view with a composer surface in `shape`.
+    @ViewBuilder
+    func composerSurface<S: Shape>(_ surface: ComposerSurface, in shape: S, interactive: Bool = false) -> some View {
+        switch surface {
+        case .glass:
+            if #available(iOS 26.0, *) {
+                self.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+            } else {
+                self.background(.regularMaterial, in: shape)
+            }
+        case .material(let material):
+            self.background(material, in: shape)
+        case .solid(let color):
+            self.background(color, in: shape)
+        }
+    }
+
+    /// Fills the view with the accent colour: tinted glass on iOS 26, a flat fill before.
+    @ViewBuilder
+    func composerProminentSurface<S: Shape>(_ surface: ComposerSurface, tint: Color, in shape: S) -> some View {
+        if case .glass = surface, #available(iOS 26.0, *) {
+            self.glassEffect(.regular.tint(tint).interactive(), in: shape)
+        } else {
+            self.background(tint, in: shape)
+        }
+    }
+}
+#endif

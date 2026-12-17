@@ -90,7 +90,7 @@ Goal: everything a production chat app needs around the editor — attachments, 
 
 - [x] Auto formatting while typing: `- ` / `1. ` / `> ` / ```` ``` ```` blocks and `**bold**`, `*italic*`, `~~strike~~`, `` `code` `` inline, each switchable (`AutoFormatting`); undo restores the Markdown
 - [x] "Format" submenu in the selection edit menu (bold, italic, underline, strikethrough, code)
-- [ ] `ComposerTheme`: brand colours, app fonts (Dynamic Type aware), icons, metrics, strings, mention pill style (capsule or bold text); iOS 26 Liquid Glass with a material fallback
+- [x] `ComposerTheme`: brand colours, app fonts (Dynamic Type aware), icons, metrics, strings, mention pill style (capsule or bold text); iOS 26 Liquid Glass with a material fallback
 - [ ] `ComposerBar`: field bubble, "+" attachment menu, custom/themed send button, formatting toolbar toggle, reply and edit banners, suggestion list, character limit counter, Return key behaviour (`.newline` / `.send`), drafts
 - [ ] Voice messages: tap to record, live waveform and timer, preview with playback and scrubbing, cancel; built-in AVFoundation recorder behind `VoiceMessageRecorder` so apps can plug in Ogg/Opus
 - [ ] Example app on `ComposerBar`, UI tests, snapshots, docs
