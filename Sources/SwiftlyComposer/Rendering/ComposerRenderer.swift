@@ -173,7 +173,15 @@ struct ComposerRenderer {
         }
 
         let paragraphStyle = NSMutableParagraphStyle()
-        paragraphStyle.baseWritingDirection = isRightToLeft ? .rightToLeft : .leftToRight
+        // Right-to-left paragraphs need an explicit direction for TextKit to lay
+        // them out from the right. Left-to-right ones use `.natural` where that
+        // means the same thing: iOS 27 stores an explicit left-to-right
+        // direction as natural, and matching it avoids restyling on every keystroke.
+        if isRightToLeft {
+            paragraphStyle.baseWritingDirection = .rightToLeft
+        } else {
+            paragraphStyle.baseWritingDirection = traitCollection.layoutDirection == .rightToLeft ? .leftToRight : .natural
+        }
         paragraphStyle.alignment = .natural
         paragraphStyle.firstLineHeadIndent = x
         paragraphStyle.headIndent = x

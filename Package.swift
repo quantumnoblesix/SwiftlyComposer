@@ -43,6 +43,7 @@ let package = Package(
         .testTarget(
             name: "SwiftlyComposerTests",
             dependencies: ["SwiftlyComposer"],
+            exclude: ["__Snapshots__"],
             swiftSettings: swiftSettings
         ),
     ]

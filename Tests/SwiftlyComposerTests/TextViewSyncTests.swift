@@ -193,6 +193,23 @@ func expectInSync(_ viewModel: ComposerViewModel, sourceLocation: SourceLocation
         expectInSync(composer)
     }
 
+    @Test func typingRightToLeftDoesNotRestyleUnchangedText() {
+        let composer = makeComposer()
+        composer.setContent(markdown: "- שלום **עולם**")
+        composer.textView.selectedRange = NSRange(location: composer.model.document.length, length: 0)
+        let counter = EditCounter(storage: composer.textView.textStorage)
+        composer.textView.insertText("ם")
+        composer.textView.insertText(" ")
+        if #available(iOS 27, *) {
+            withKnownIssue("iOS 27 resets a paragraph's writing direction to natural on typing; right-to-left paragraphs get it back with a restyle") {
+                #expect(counter.edits == 2)
+            }
+        } else {
+            #expect(counter.edits == 2)
+        }
+        expectInSync(composer)
+    }
+
     @Test func differenceKeepsSurrogatePairsWhole() {
         let (range, text) = TextViewSync.difference(from: "a😀b", to: "a😁b")
         #expect(range == TextRange(start: 1, end: 3))
