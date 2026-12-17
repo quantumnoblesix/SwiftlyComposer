@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 import Foundation
+import SwiftUI
 import Testing
 import UIKit
 @testable import SwiftlyComposer
@@ -75,6 +76,32 @@ import UIKit
         try snapshot(composer, name: "custom-theme")
     }
 
+    @Test func waveformStyles() throws {
+        let levels: [Float] = (0..<80).map { index in
+            let x = Float(index) / 80
+            return min(1, abs(sin(x * 9)) * 0.7 + abs(sin(x * 23)) * 0.3)
+        }
+        let gallery = VStack(alignment: .leading, spacing: 10) {
+            ForEach(VoiceWaveformStyle.Shape.allCases, id: \.self) { shape in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(shape.rawValue).font(.caption.monospaced()).foregroundStyle(.secondary)
+                    HStack(spacing: 16) {
+                        VoiceWaveformView(levels: levels, style: .preset(shape), color: .blue)
+                        VoiceWaveformView(levels: levels, progress: 0.45, style: .preset(shape), color: .blue)
+                    }
+                    .frame(height: 28)
+                }
+            }
+        }
+        .padding(12)
+        .frame(width: 360)
+        .background(Color.white)
+        let renderer = ImageRenderer(content: gallery)
+        renderer.scale = 3
+        let image = try #require(renderer.uiImage)
+        try compare(image, name: "waveform-styles", scale: 3)
+    }
+
     @Test func comparisonDetectsChanges() {
         func image(_ color: UIColor, dot: Bool) -> UIImage {
             UIGraphicsImageRenderer(size: CGSize(width: 20, height: 20)).image { context in
@@ -116,6 +143,10 @@ import UIKit
             context.fill(textView.bounds)
             textView.layer.render(in: context.cgContext)
         }
+        try compare(image, name: name, scale: Int(textView.traitCollection.displayScale), sourceLocation: sourceLocation)
+    }
+
+    private func compare(_ image: UIImage, name: String, scale: Int, sourceLocation: SourceLocation = #_sourceLocation) throws {
         let png = try #require(image.pngData())
 
         let environment = ProcessInfo.processInfo.environment
@@ -125,7 +156,6 @@ import UIKit
 
         // References differ by iOS version and screen scale, as text rendering does.
         let os = UIDevice.current.systemVersion.split(separator: ".").first ?? "0"
-        let scale = Int(textView.traitCollection.displayScale)
         let reference = Self.referenceDirectory.appendingPathComponent("\(name)-ios\(os)@\(scale)x.png")
 
         if environment["SNAPSHOT_RECORD"] == "1" {

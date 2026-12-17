@@ -32,6 +32,7 @@ public struct ComposerBar: View {
     private var header: ((ComposerMode) -> AnyView)?
     private var customSendButton: ((ComposerSendButton.Configuration) -> AnyView)?
     private var showsFormattingToggle = true
+    private var customWaveform: ((VoiceWaveformContext) -> AnyView)?
 
     /// - Parameters:
     ///   - placeholder: Shown while the composer is empty; also its accessibility label.
@@ -104,6 +105,13 @@ public struct ComposerBar: View {
     public func sendButton<Content: View>(@ViewBuilder _ content: @escaping (ComposerSendButton.Configuration) -> Content) -> ComposerBar {
         var bar = self
         bar.customSendButton = { AnyView(content($0)) }
+        return bar
+    }
+
+    /// Draws voice-message waveforms with your own view instead of ``ComposerTheme/waveform``.
+    public func voiceWaveform<Content: View>(@ViewBuilder _ content: @escaping (VoiceWaveformContext) -> Content) -> ComposerBar {
+        var bar = self
+        bar.customWaveform = { AnyView(content($0)) }
         return bar
     }
 
@@ -242,9 +250,9 @@ public struct ComposerBar: View {
                 case .idle:
                     EmptyView()
                 case .recording:
-                    VoiceRecordingRow(viewModel: viewModel)
+                    VoiceRecordingRow(viewModel: viewModel, customWaveform: customWaveform)
                 case .preview(let message):
-                    VoicePreviewRow(viewModel: viewModel, message: message)
+                    VoicePreviewRow(viewModel: viewModel, message: message, customWaveform: customWaveform)
                 }
             }
         }

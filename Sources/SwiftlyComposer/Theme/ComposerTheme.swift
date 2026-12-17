@@ -23,6 +23,8 @@ public struct ComposerTheme {
     public var strings: ComposerStrings
     /// How the field, buttons and toolbar are filled.
     public var surface: ComposerSurface
+    /// How voice-message waveforms are drawn.
+    public var waveform: VoiceWaveformStyle
 
     public init(
         text: ComposerStyle = ComposerStyle(),
@@ -31,7 +33,8 @@ public struct ComposerTheme {
         metrics: Metrics = Metrics(),
         icons: Icons = Icons(),
         strings: ComposerStrings = ComposerStrings(),
-        surface: ComposerSurface = .glass
+        surface: ComposerSurface = .glass,
+        waveform: VoiceWaveformStyle = .bars
     ) {
         self.text = text
         self.colors = colors
@@ -40,6 +43,7 @@ public struct ComposerTheme {
         self.icons = icons
         self.strings = strings
         self.surface = surface
+        self.waveform = waveform
     }
 
     /// System fonts and colours, with Liquid Glass on iOS 26 and later.
