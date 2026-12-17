@@ -25,8 +25,9 @@ struct ComposerRenderer {
 
     func attributedString(for document: Document) -> NSAttributedString {
         let result = NSMutableAttributedString()
+        let directions = rightToLeftDirections(in: document)
         for (index, paragraph) in document.paragraphs.enumerated() {
-            let paragraphAttributes = self.paragraphAttributes(in: document, at: index)
+            let paragraphAttributes = self.paragraphAttributes(in: document, at: index, isRightToLeft: directions[index])
             for inline in paragraph.inlines {
                 switch inline {
                 case .text(let string, let textStyle):
@@ -107,7 +108,8 @@ struct ComposerRenderer {
 
     // MARK: - Paragraph attributes
 
-    func paragraphAttributes(in document: Document, at index: Int) -> [NSAttributedString.Key: Any] {
+    func paragraphAttributes(in document: Document, at index: Int, isRightToLeft: Bool? = nil) -> [NSAttributedString.Key: Any] {
+        let isRightToLeft = isRightToLeft ?? rightToLeftDirection(in: document, at: index)
         let paragraphs = document.paragraphs
         let paragraph = paragraphs[index]
         let containers = paragraph.containers
@@ -161,13 +163,18 @@ struct ComposerRenderer {
                 // U+FE0E asks for the text (not emoji) presentation of the square.
                 text = ["•", "◦", "▪\u{FE0E}"][(paragraph.listDepth - 1) % 3]
             }
+            let markerStyle = NSMutableParagraphStyle()
+            markerStyle.baseWritingDirection = isRightToLeft ? .rightToLeft : .leftToRight
             marker = NSAttributedString(string: text, attributes: [
                 .font: style.font.withMonospacedDigits(),
                 .foregroundColor: style.listMarkerColor.resolvedColor(with: traitCollection),
+                .paragraphStyle: markerStyle,
             ])
         }
 
         let paragraphStyle = NSMutableParagraphStyle()
+        paragraphStyle.baseWritingDirection = isRightToLeft ? .rightToLeft : .leftToRight
+        paragraphStyle.alignment = .natural
         paragraphStyle.firstLineHeadIndent = x
         paragraphStyle.headIndent = x
         paragraphStyle.tailIndent = -trailingInset
@@ -175,11 +182,58 @@ struct ComposerRenderer {
         paragraphStyle.paragraphSpacing = spacingAfter
 
         var attributes: [NSAttributedString.Key: Any] = [.paragraphStyle: paragraphStyle]
-        let decoration = BlockDecoration(marker: marker, markerTrailingX: x - 6, bars: bars, backgrounds: backgrounds)
+        let decoration = BlockDecoration(
+            marker: marker,
+            markerTrailingX: x - 6,
+            bars: bars,
+            backgrounds: backgrounds,
+            isRightToLeft: isRightToLeft
+        )
         if !decoration.isEmpty {
             attributes[.blockDecoration] = decoration
         }
         return attributes
+    }
+
+    // MARK: - Writing direction
+
+    /// Whether each paragraph is right-to-left. A paragraph takes the
+    /// direction of its first strong letter; one without letters (such as a
+    /// new, empty list item) continues the paragraph before it.
+    func rightToLeftDirections(in document: Document) -> [Bool] {
+        var directions: [Bool] = []
+        var current = traitCollection.layoutDirection == .rightToLeft
+        for paragraph in document.paragraphs {
+            current = Self.isRightToLeft(paragraph) ?? current
+            directions.append(current)
+        }
+        return directions
+    }
+
+    func rightToLeftDirection(in document: Document, at index: Int) -> Bool {
+        for paragraph in document.paragraphs[...index].reversed() {
+            if let direction = Self.isRightToLeft(paragraph) { return direction }
+        }
+        return traitCollection.layoutDirection == .rightToLeft
+    }
+
+    /// The direction of the paragraph's first strong letter, or `nil` if it has none.
+    static func isRightToLeft(_ paragraph: Paragraph) -> Bool? {
+        for case .text(let string, _) in paragraph.inlines {
+            for scalar in string.unicodeScalars {
+                if isRightToLeftScalar(scalar) { return true }
+                if scalar.properties.isAlphabetic { return false }
+            }
+        }
+        return nil
+    }
+
+    /// Hebrew, Arabic, Syriac, Thaana, N'Ko and other right-to-left scripts.
+    private static func isRightToLeftScalar(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x0590...0x08FF, 0xFB1D...0xFDFF, 0xFE70...0xFEFF, 0x10800...0x10FFF, 0x1E800...0x1EFFF: true
+        default: false
+        }
     }
 
     /// The number shown for an ordered list item: the list's start plus the
