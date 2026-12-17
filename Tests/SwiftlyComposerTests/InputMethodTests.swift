@@ -58,5 +58,59 @@ import UIKit
         #expect(composer.model.plainText == "Say hello")
         expectInSync(composer)
     }
+
+    // MARK: - Keyboard editing on formatted text
+
+    private func replace(_ composer: ComposerViewModel, _ range: NSRange, with text: String) throws {
+        let textView = composer.textView
+        let start = try #require(textView.position(from: textView.beginningOfDocument, offset: range.location))
+        let end = try #require(textView.position(from: start, offset: range.length))
+        textView.replace(try #require(textView.textRange(from: start, to: end)), withText: text)
+    }
+
+    @Test func typingAtEndOfLinkDoesNotExtendIt() {
+        let composer = makeComposer()
+        composer.setContent(markdown: "[link](https://x.org)")
+        composer.textView.insertText("s")
+        #expect(composer.model.markdown == "[link](https://x.org)s")
+        #expect(composer.textView.textStorage.attribute(.link, at: 4, effectiveRange: nil) == nil)
+        expectInSync(composer)
+    }
+
+    @Test func typingInsideLinkExtendsIt() {
+        let composer = makeComposer()
+        composer.setContent(markdown: "[link](https://x.org)")
+        composer.textView.selectedRange = NSRange(location: 2, length: 0)
+        composer.textView.insertText("i")
+        #expect(composer.model.markdown == "[liink](https://x.org)")
+        #expect(composer.textView.textStorage.attribute(.link, at: 2, effectiveRange: nil) != nil)
+        expectInSync(composer)
+    }
+
+    @Test func autocorrectionKeepsFormatting() throws {
+        let composer = makeComposer()
+        composer.setContent(markdown: "**teh** cat")
+        try replace(composer, NSRange(location: 0, length: 3), with: "the")
+        #expect(composer.model.markdown == "**the** cat")
+        expectInSync(composer)
+    }
+
+    @Test func doubleSpaceInsertsPeriod() throws {
+        let composer = makeComposer()
+        composer.textView.insertText("Hello ")
+        // What the keyboard does on the second space.
+        try replace(composer, NSRange(location: 5, length: 1), with: ". ")
+        #expect(composer.model.plainText == "Hello. ")
+        expectInSync(composer)
+    }
+
+    @Test func acceptingAPredictionReplacesTheWord() throws {
+        let composer = makeComposer()
+        composer.setContent(markdown: "*Good* mor")
+        try replace(composer, NSRange(location: 5, length: 3), with: "morning ")
+        #expect(composer.model.markdown == "*Good* morning ")
+        #expect(composer.model.plainText == "Good morning ")
+        expectInSync(composer)
+    }
 }
 #endif
