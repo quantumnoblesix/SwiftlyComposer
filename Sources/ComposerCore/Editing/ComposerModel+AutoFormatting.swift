@@ -12,7 +12,7 @@ public struct AutoFormatting: OptionSet, Hashable, Sendable {
     public static let orderedList = AutoFormatting(rawValue: 1 << 1)
     /// `> ` at the start of a line starts a quote.
     public static let quote = AutoFormatting(rawValue: 1 << 2)
-    /// A line of ```` ``` ```` (optionally followed by a language) turns into a code block on Return.
+    /// A line of three backticks (optionally followed by a language) turns into a code block on Return.
     public static let codeBlock = AutoFormatting(rawValue: 1 << 3)
     /// `**text**` or `__text__` becomes bold.
     public static let bold = AutoFormatting(rawValue: 1 << 4)
@@ -20,7 +20,7 @@ public struct AutoFormatting: OptionSet, Hashable, Sendable {
     public static let italic = AutoFormatting(rawValue: 1 << 5)
     /// `~~text~~` becomes strikethrough.
     public static let strikethrough = AutoFormatting(rawValue: 1 << 6)
-    /// `` `text` `` becomes inline code.
+    /// Text between single backticks becomes inline code.
     public static let inlineCode = AutoFormatting(rawValue: 1 << 7)
 
     public static let blocks: AutoFormatting = [.bulletList, .orderedList, .quote, .codeBlock]

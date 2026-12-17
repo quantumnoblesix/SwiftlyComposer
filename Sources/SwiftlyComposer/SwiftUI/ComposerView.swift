@@ -20,6 +20,7 @@ public struct ComposerView: View {
     private let pasteHandler: (([NSItemProvider]) -> Void)?
 
     /// - Parameters:
+    ///   - viewModel: The composer's state and commands.
     ///   - placeholder: Shown while the composer is empty; also its accessibility label.
     ///   - keyCommands: Hardware-keyboard shortcuts, e.g. `.enter { send() }`.
     ///   - pasteHandler: Receives pasted images, videos and files. Without it,

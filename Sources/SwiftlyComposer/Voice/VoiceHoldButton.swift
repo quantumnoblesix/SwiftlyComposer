@@ -2,7 +2,8 @@
 import SwiftUI
 
 /// The microphone button in hold mode: hold to record, release to send,
-/// slide left to cancel, slide up to lock.
+/// slide left to cancel, slide up to lock. A simple tap starts a hands-free
+/// (locked) recording.
 struct VoiceHoldButton: View {
     let viewModel: ComposerViewModel
 
@@ -11,6 +12,8 @@ struct VoiceHoldButton: View {
     @State private var translation: CGSize = .zero
     /// The drag already cancelled or locked; ignore it until the finger lifts.
     @State private var isDragFinished = false
+    /// A tap ended before recording could start (e.g. during the permission prompt): lock once it starts.
+    @State private var locksWhenStarted = false
 
     static let cancelDistance: CGFloat = 120
     static let lockDistance: CGFloat = 70
@@ -52,20 +55,7 @@ struct VoiceHoldButton: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .overlay(alignment: .topTrailing) {
-            if viewModel.showsHoldHint {
-                Text(theme.strings.holdToRecord)
-                    .font(theme.fonts.caption)
-                    .fixedSize()
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .composerSurface(theme.surface, in: Capsule())
-                    .offset(y: -size - 8)
-                    .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .bottomTrailing)))
-            }
-        }
         .animation(.spring(response: 0.3, dampingFraction: 0.65), value: isHolding)
-        .animation(.easeOut(duration: 0.2), value: viewModel.showsHoldHint)
         .contentShape(Circle())
         .gesture(holdGesture)
         .accessibilityElement()
@@ -103,8 +93,12 @@ struct VoiceHoldButton: View {
                 isHolding = false
                 translation = .zero
                 if Date.now.timeIntervalSince(startedAt) < 0.35 {
-                    viewModel.deleteVoiceRecording()
-                    showHint()
+                    // A tap: keep recording hands-free.
+                    if viewModel.voiceState == .recording {
+                        viewModel.lockVoiceRecording()
+                    } else {
+                        locksWhenStarted = true
+                    }
                 } else {
                     Task { await viewModel.stopAndSendVoiceRecording() }
                 }
@@ -117,8 +111,11 @@ struct VoiceHoldButton: View {
         translation = .zero
         Task {
             await viewModel.startVoiceRecording()
-            // Released (or cancelled) before recording could start, e.g. during the permission prompt.
-            if !isHolding, !viewModel.isVoiceRecordingLocked, viewModel.voiceState == .recording {
+            if locksWhenStarted {
+                locksWhenStarted = false
+                viewModel.lockVoiceRecording()
+            } else if !isHolding, !viewModel.isVoiceRecordingLocked, viewModel.voiceState == .recording {
+                // Released or cancelled before recording could start, e.g. during the permission prompt.
                 viewModel.deleteVoiceRecording()
             }
         }
@@ -137,14 +134,6 @@ struct VoiceHoldButton: View {
         isDragFinished = true
         translation = .zero
         viewModel.lockVoiceRecording()
-    }
-
-    private func showHint() {
-        viewModel.showsHoldHint = true
-        Task {
-            try? await Task.sleep(for: .seconds(1.6))
-            viewModel.showsHoldHint = false
-        }
     }
 }
 

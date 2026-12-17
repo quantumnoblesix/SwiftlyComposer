@@ -102,7 +102,12 @@ public struct VoiceWaveformView: View {
     private let color: Color
     private let onSeek: ((Double) -> Void)?
 
-    /// - Parameter color: Used when the style has no colour of its own.
+    /// - Parameters:
+    ///   - levels: Levels between 0 and 1, oldest first.
+    ///   - progress: Playback position between 0 and 1, or `nil` to draw everything as played.
+    ///   - style: How to draw the levels.
+    ///   - color: Used when the style has no colour of its own.
+    ///   - onSeek: Called with a position between 0 and 1 while dragging; `nil` disables seeking.
     public init(levels: [Float], progress: Double? = nil, style: VoiceWaveformStyle = .bars, color: Color = .primary, onSeek: ((Double) -> Void)? = nil) {
         self.levels = levels
         self.progress = progress

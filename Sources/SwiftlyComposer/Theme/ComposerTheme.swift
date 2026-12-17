@@ -265,7 +265,8 @@ public struct ComposerStrings {
     public var pause = "Pause"
     public var cancel = "Cancel"
     public var slideToCancel = "Slide to cancel"
-    public var holdToRecord = "Hold to record, release to send"
+    /// The microphone's accessibility hint in hold mode.
+    public var holdToRecord = "Hold to record and release to send, or tap to record hands-free"
     public var editing = "Editing"
     /// `%@` is the name of the message's sender.
     public var replyingTo = "Replying to %@"

@@ -41,28 +41,24 @@ struct ChatInput: View {
     @State private var composer = ComposerViewModel()
 
     var body: some View {
-        ComposerView(
-            viewModel: composer,
-            placeholder: "Message",
-            keyCommands: [.enter { send() }]          // Return on a hardware keyboard
-        )
-        Button("Bold") { composer.apply(.bold) }
-            .disabled(composer.actionStates[.bold] == .disabled)
-    }
-
-    private func send() {
-        let content = composer.content               // markdown (body) + html (formatted_body)
-        let mentions = composer.mentionsState         // for m.mentions
-        // … send it …
-        composer.clear()
+        ComposerBar(viewModel: composer, placeholder: "Message") { message in
+            switch message {
+            case .text(let content, let mentions, let mode): send(content, mentions, mode)
+            case .voice(let voice, let mode): upload(voice, mode)
+            }
+        }
+        .attachmentMenu {
+            Button("Photo Library", systemImage: "photo") { /* … */ }
+        }
+        .onAppear { composer.voiceRecorder = AudioRecorder() }
     }
 }
 ```
 
-`composer.suggestion` tells you when to show a user, room, command or emoji list, and
-`composer.insertMention(_:replacing:)`, `setCommand(_:)` and `replaceText(of:with:)` complete it.
-`composer.linkAction` tells a link button what to offer. See the example app for a complete
-toolbar, suggestion list and link editor.
+`ComposerBar` brings a Liquid Glass field, reply and edit banners, an attachment menu, a
+formatting toolbar, suggestions, voice messages (tap or hold to record) and Markdown shortcuts
+that format as you type. Everything is themable through `ComposerTheme`. See *Getting started*
+in the documentation and the example app.
 
 ## Using the engine
 

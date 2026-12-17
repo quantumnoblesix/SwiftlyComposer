@@ -35,6 +35,7 @@ public struct ComposerBar: View {
     private var customWaveform: ((VoiceWaveformContext) -> AnyView)?
 
     /// - Parameters:
+    ///   - viewModel: The composer's state and commands.
     ///   - placeholder: Shown while the composer is empty; also its accessibility label.
     ///   - keyCommands: Extra hardware-keyboard shortcuts.
     ///   - pasteHandler: Receives pasted images, videos and files.

@@ -46,7 +46,8 @@ public enum VoiceRecordingGesture: Sendable {
     /// Tap to start, tap to stop, then preview.
     case tap
     /// Hold to record and release to send; slide left to cancel, slide up to
-    /// lock for hands-free recording (like WhatsApp and Telegram).
+    /// lock for hands-free recording (like WhatsApp and Telegram). A simple
+    /// tap also records hands-free.
     case hold
 }
 

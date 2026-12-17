@@ -117,8 +117,6 @@ public final class ComposerViewModel {
     /// While holding to record: how far the finger moved towards cancelling (0–1) and locking (0–1).
     var voiceCancelProgress: CGFloat = 0
     var voiceLockProgress: CGFloat = 0
-    /// Shows the "Hold to record" hint after a press that was too short.
-    var showsHoldHint = false
     /// Recording stops by itself after this long.
     public var maximumVoiceMessageDuration: TimeInterval = 300
     public internal(set) var voiceState: VoiceRecordingState = .idle
