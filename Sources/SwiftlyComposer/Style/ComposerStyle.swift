@@ -76,6 +76,13 @@ public struct ComposerStyle {
 
     public static var standard: ComposerStyle { ComposerStyle() }
 
+    /// A custom font that scales with Dynamic Type like `textStyle`, falling
+    /// back to the system font if `name` isn't available.
+    public static func font(named name: String, size: CGFloat, relativeTo textStyle: UIFont.TextStyle = .body) -> UIFont {
+        let base = UIFont(name: name, size: size) ?? .systemFont(ofSize: size)
+        return UIFontMetrics(forTextStyle: textStyle).scaledFont(for: base)
+    }
+
     /// An opaque fill: code-block lines are drawn one by one, and a
     /// translucent colour would darken where they meet.
     public static let codeBlockBackground = UIColor { traits in

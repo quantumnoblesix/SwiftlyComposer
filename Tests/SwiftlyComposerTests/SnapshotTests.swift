@@ -63,6 +63,18 @@ import UIKit
         try snapshot(composer, name: "right-to-left")
     }
 
+    @Test func customThemeAndTextMentions() throws {
+        let composer = makeComposer(width: 360)
+        var theme = ComposerTheme.with(font: ComposerStyle.font(named: "Georgia", size: 18))
+        theme.text.mentionTextColor = .systemTeal
+        theme.text.listMarkerColor = .systemTeal
+        composer.theme = theme
+        composer.mentionRenderer = PillMentionRenderer(appearance: .text(prefix: "@"))
+        composer.setContent(markdown: "Hi **team**, see the *list*:\n- one\n- two\n")
+        composer.insertMention(Mention(kind: .user, url: "https://matrix.to/#/@alice:x.org", displayText: "Alice"))
+        try snapshot(composer, name: "custom-theme")
+    }
+
     @Test func comparisonDetectsChanges() {
         func image(_ color: UIColor, dot: Bool) -> UIImage {
             UIGraphicsImageRenderer(size: CGSize(width: 20, height: 20)).image { context in

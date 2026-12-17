@@ -39,8 +39,18 @@ public final class ComposerViewModel {
     public var maxCompressedHeight: CGFloat
     public var maxExpandedHeight: CGFloat
 
+    /// The look of the composer: text, chrome, icons and strings.
+    public var theme: ComposerTheme {
+        didSet {
+            textView.formatTitles = theme.strings.formatMenuTitles
+            sync.rerender()
+        }
+    }
+
+    /// The look of the text inside the field; the same as `theme.text`.
     public var style: ComposerStyle {
-        didSet { sync.rerender() }
+        get { theme.text }
+        set { theme.text = newValue }
     }
 
     public var mentionRenderer: any MentionRenderer {
@@ -71,14 +81,14 @@ public final class ComposerViewModel {
     var contentHeight: CGFloat = 0
 
     public init(
-        style: ComposerStyle = .standard,
+        theme: ComposerTheme = .standard,
         mentionRenderer: any MentionRenderer = PillMentionRenderer(),
         minHeight: CGFloat = 22,
         maxCompressedHeight: CGFloat = 200,
         maxExpandedHeight: CGFloat = 300
     ) {
         self.model = ComposerModel()
-        self.style = style
+        self.theme = theme
         self.mentionRenderer = mentionRenderer
         self.minHeight = minHeight
         self.maxCompressedHeight = maxCompressedHeight
@@ -86,6 +96,7 @@ public final class ComposerViewModel {
         self.textView = ComposerTextView()
         textView.delegate = sync
         textView.handler = sync
+        textView.formatTitles = theme.strings.formatMenuTitles
         sync.render(model.setContent(Document()))
     }
 
