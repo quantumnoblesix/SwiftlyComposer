@@ -12,6 +12,7 @@ protocol ComposerTextViewHandler: AnyObject {
     func paste(from pasteboard: UIPasteboard)
     func copySelection(to pasteboard: UIPasteboard, cut: Bool) -> Bool
     func traitsDidChange()
+    var actionStates: [ComposerAction: ActionState] { get }
     var canUndo: Bool { get }
     var canRedo: Bool { get }
     func undo()
@@ -158,6 +159,44 @@ public final class ComposerTextView: UITextView {
         isPlainTextMode ? super.toggleUnderline(sender) : handler?.apply(.underline)
     }
 
+    // MARK: - Edit menu
+
+    /// Replaces UIKit's bold/italic/underline items with a "Format" submenu
+    /// that covers every inline format and shows which ones are active.
+    public override func editMenu(for textRange: UITextRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
+        guard !isPlainTextMode, let handler else {
+            return super.editMenu(for: textRange, suggestedActions: suggestedActions)
+        }
+        let states = handler.actionStates
+        let formats: [(ComposerAction, String, String)] = [
+            (.bold, formatTitles.bold, "bold"),
+            (.italic, formatTitles.italic, "italic"),
+            (.underline, formatTitles.underline, "underline"),
+            (.strikethrough, formatTitles.strikethrough, "strikethrough"),
+            (.inlineCode, formatTitles.inlineCode, "chevron.left.forwardslash.chevron.right"),
+        ]
+        let actions = formats.map { action, title, symbol in
+            let state = states[action] ?? .disabled
+            return UIAction(
+                title: title,
+                image: UIImage(systemName: symbol),
+                attributes: state == .disabled ? .disabled : [],
+                state: state == .reversed ? .on : .off
+            ) { [weak self] _ in
+                self?.handler?.apply(action)
+            }
+        }
+        let format = UIMenu(title: formatTitles.menu, image: UIImage(systemName: "textformat"), children: actions)
+        let others = suggestedActions.filter { element in
+            guard let menu = element as? UIMenu else { return true }
+            return menu.identifier != .textStyle && menu.identifier != .format
+        }
+        return UIMenu(children: others + [format])
+    }
+
+    /// Titles of the edit menu's "Format" submenu.
+    var formatTitles = FormatMenuTitles()
+
     // MARK: - Pasteboard
 
     public override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
@@ -212,6 +251,16 @@ public final class ComposerTextView: UITextView {
     public override var undoManager: UndoManager? {
         isPlainTextMode ? plainUndoManager : richUndoManager
     }
+}
+
+/// Titles of the edit menu's "Format" submenu; set through ``ComposerStrings``.
+struct FormatMenuTitles {
+    var menu = "Format"
+    var bold = "Bold"
+    var italic = "Italic"
+    var underline = "Underline"
+    var strikethrough = "Strikethrough"
+    var inlineCode = "Code"
 }
 
 /// Forwards undo and redo to the composer model and ignores UIKit's own
