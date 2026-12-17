@@ -189,5 +189,30 @@ func expectInSync(_ viewModel: ComposerViewModel, sourceLocation: SourceLocation
         #expect(insertRange == TextRange(start: 1, end: 1))
         #expect(inserted == "x")
     }
+
+    @Test func ambiguousEditsMoveTowardsTheCursor() {
+        // "a" typed at the start of "aa" looks like an insertion at the end.
+        #expect(TextViewSync.difference(from: "aa", to: "aaa", near: 0) == (TextRange(start: 0, end: 0), "a"))
+        #expect(TextViewSync.difference(from: "aa", to: "aaa", near: 1) == (TextRange(start: 1, end: 1), "a"))
+        #expect(TextViewSync.difference(from: "aa", to: "aaa") == (TextRange(start: 2, end: 2), "a"))
+        // Deleting one "l" of "hello" with the cursor after the first one.
+        #expect(TextViewSync.difference(from: "hello", to: "helo", near: 3) == (TextRange(start: 3, end: 4), ""))
+        #expect(TextViewSync.difference(from: "hello", to: "helo", near: 2) == (TextRange(start: 2, end: 3), ""))
+        // A word-sized insertion.
+        #expect(TextViewSync.difference(from: "abab", to: "ababab", near: 0) == (TextRange(start: 0, end: 0), "ab"))
+    }
+
+    @Test func boldTypedBeforeMatchingCharacterStaysWhereTyped() {
+        let composer = makeComposer()
+        composer.textView.insertText("a")
+        composer.textView.selectedRange = NSRange(location: 0, length: 0)
+        composer.apply(.bold)
+        // Simulate an input path that skips the delegate and pending-edit hint.
+        composer.textView.textStorage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "a")
+        composer.textView.selectedRange = NSRange(location: 1, length: 0)
+        composer.sync.textViewDidChange(composer.textView)
+        #expect(composer.model.markdown == "**a**a")
+        expectInSync(composer)
+    }
 }
 #endif

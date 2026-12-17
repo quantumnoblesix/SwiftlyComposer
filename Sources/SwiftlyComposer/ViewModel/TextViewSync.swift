@@ -220,7 +220,7 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
             range = TextRange(edit.range)
             replacement = edit.text
         } else {
-            (range, replacement) = Self.difference(from: modelText, to: viewText)
+            (range, replacement) = Self.difference(from: modelText, to: viewText, near: viewModel.model.selection.start)
         }
 
         render(viewModel.model.replaceText(in: range, with: replacement))
@@ -234,7 +234,11 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
     }
 
     /// The smallest replacement that turns `old` into `new`, on Unicode scalar boundaries.
-    static func difference(from old: String, to new: String) -> (TextRange, String) {
+    ///
+    /// An insertion or deletion inside a run of equal characters ("a" typed
+    /// next to "a") could sit at several offsets; it is moved back towards
+    /// `cursor`, where the user was editing, so it takes the right formatting.
+    static func difference(from old: String, to new: String, near cursor: Int? = nil) -> (TextRange, String) {
         let old = Array(old.utf16)
         let new = Array(new.utf16)
         var prefix = 0
@@ -246,8 +250,22 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
             suffix += 1
         }
         if suffix > 0, UTF16.isTrailSurrogate(old[old.count - suffix]) { suffix -= 1 }
-        let replacement = String(decoding: new[prefix..<(new.count - suffix)], as: UTF16.self)
-        return (TextRange(start: prefix, end: old.count - suffix), replacement)
+
+        var start = prefix
+        var removed = Array(old[prefix..<(old.count - suffix)])
+        var inserted = Array(new[prefix..<(new.count - suffix)])
+        if let cursor, removed.isEmpty != inserted.isEmpty {
+            // Slide a pure insertion or deletion left while the text stays the same.
+            var moving = removed.isEmpty ? inserted : removed
+            while start > cursor, let last = moving.last, old[start - 1] == last,
+                  !UTF16.isTrailSurrogate(last), !UTF16.isLeadSurrogate(last) {
+                moving = [old[start - 1]] + moving.dropLast()
+                start -= 1
+            }
+            if removed.isEmpty { inserted = moving } else { removed = moving }
+        }
+        let replacement = String(decoding: inserted, as: UTF16.self)
+        return (TextRange(start: start, end: start + removed.count), replacement)
     }
 
     // MARK: - Plain-text mode
