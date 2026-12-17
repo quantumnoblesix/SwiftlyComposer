@@ -225,7 +225,8 @@ extension ComposerModel {
 }
 
 extension Document {
-    /// The document in ``DebugMarkup`` notation, without selection.
+    /// A compact notation of the document for debugging: one line per paragraph,
+    /// block markers (`>`, `-`, `1.`, ` ``` `) then content with HTML-like tags.
     public var debugDescription: String {
         DebugMarkup.render(self, selection: nil)
     }

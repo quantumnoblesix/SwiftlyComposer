@@ -7,7 +7,7 @@ extension Document {
         if let mentionDetector { convertMentionLinks(using: mentionDetector) }
     }
 
-    /// The content as HTML that ``init(html:)`` reads back unchanged:
+    /// The content as HTML that ``init(html:mentionDetector:)`` reads back unchanged:
     /// one `<p>` per paragraph, mentions as `<a data-mention-type=…>`.
     /// Empty for an empty document.
     public var html: String {
@@ -80,7 +80,7 @@ extension Document {
         }
     }
 
-    /// The content as Markdown that ``init(markdown:)`` reads back, except for
+    /// The content as Markdown that ``init(markdown:mentionDetector:)`` reads back, except for
     /// empty paragraphs, which Markdown cannot express.
     public var markdown: String {
         MarkdownExporter.markdown(for: self, flavor: .editor)

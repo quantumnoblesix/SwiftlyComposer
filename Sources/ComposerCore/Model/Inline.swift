@@ -57,7 +57,7 @@ public enum Inline: Hashable, Sendable {
 
     /// The character that stands for a ``lineBreak`` in rendered text.
     public static let lineBreakCharacter: Character = "\u{2028}"
-    /// The character that stands for a ``mention`` in rendered text.
+    /// The character that stands for a ``Inline/mention(_:)`` in rendered text.
     public static let attachmentCharacter: Character = "\u{FFFC}"
 
     /// The length in UTF-16 code units of ``renderedText``.
