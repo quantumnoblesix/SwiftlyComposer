@@ -1,0 +1,51 @@
+extension ComposerModel {
+    /// Inserts rich content, such as pasted HTML, in place of the selection.
+    ///
+    /// The first pasted paragraph joins the paragraph at the cursor and the
+    /// text after the cursor joins the last pasted paragraph. Pasted
+    /// paragraphs without blocks of their own take the blocks of the paragraph
+    /// at the cursor (pasting lines into a list adds items). In a code block,
+    /// the content's plain text is inserted.
+    @discardableResult
+    public mutating func insert(_ fragment: Document) -> ComposerUpdate {
+        guard !fragment.isEmpty || fragment.paragraphs.count > 1 else { return makeUpdate(.keep) }
+        let startLocation = document.location(of: selection.start)
+        if document.paragraphs[startLocation.paragraph].isCodeBlock {
+            return replaceText(fragment.plainText)
+        }
+        if fragment.paragraphs.count == 1, fragment.paragraphs[0].containers.isEmpty {
+            return replace(selection, with: fragment.paragraphs[0].inlines)
+        }
+
+        history.willEdit(.other, from: snapshot)
+        removeText(in: selection)
+        let location = document.location(of: selection.start)
+        let current = document.paragraphs[location.paragraph]
+        let (head, tail) = current.inlines.split(at: location.offset)
+
+        var pasted = fragment.paragraphs[...]
+        var result: [Paragraph] = []
+        if let first = pasted.first, first.containers.isEmpty {
+            result.append(Paragraph(containers: current.containers, inlines: head + first.inlines))
+            pasted = pasted.dropFirst()
+        } else if !head.isEmpty || pasted.isEmpty {
+            result.append(Paragraph(containers: current.containers, inlines: head))
+        }
+        for paragraph in pasted {
+            result.append(paragraph.containers.isEmpty
+                ? Paragraph(containers: current.containers, inlines: paragraph.inlines)
+                : paragraph)
+        }
+
+        let pastedLength = result.reduce(0) { $0 + $1.length } + result.count - 1
+        result[result.count - 1].inlines = (result[result.count - 1].inlines + tail).normalized()
+        let start = document.startOffset(ofParagraph: location.paragraph)
+        document.paragraphs.replaceSubrange(location.paragraph...location.paragraph, with: result)
+        normalizeCodeBlocks()
+
+        selection = .cursor(start + pastedLength)
+        pendingFormats = [:]
+        history.didEdit(.other, cursor: selection.start)
+        return makeUpdate(.replaceAll(document, selection: selection))
+    }
+}
