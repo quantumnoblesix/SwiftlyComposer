@@ -1,0 +1,46 @@
+# Generate the Xcode project with `xcodegen generate` (https://github.com/yonaskolb/XcodeGen).
+name: SwiftlyComposerExample
+options:
+  bundleIdPrefix: org.swiftlycomposer
+  deploymentTarget:
+    iOS: "18.0"
+packages:
+  SwiftlyComposer:
+    path: ..
+targets:
+  SwiftlyComposerExample:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    dependencies:
+      - package: SwiftlyComposer
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.swiftlycomposer.example
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+  SwiftlyComposerExampleUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: SwiftlyComposerExample
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.swiftlycomposer.example.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
+        TEST_TARGET_NAME: SwiftlyComposerExample
+schemes:
+  SwiftlyComposerExample:
+    build:
+      targets:
+        SwiftlyComposerExample: all
+    test:
+      targets:
+        - SwiftlyComposerExampleUITests

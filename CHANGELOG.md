@@ -1,0 +1,39 @@
+# Changelog
+
+All notable changes to this project are documented here. The project follows
+[Semantic Versioning](https://semver.org); while the version is 0.x, minor versions may change the API.
+
+## 0.1.0 — 2026-12-17
+
+First release.
+
+### Editing engine (`ComposerCore`)
+- Document model: a flat list of paragraphs with their enclosing blocks, and a single UTF-16 index space shared with the text view.
+- Inline formats (bold, italic, underline, strikethrough, inline code), lists with nesting and start numbers, quotes and code blocks.
+- Toolbar action states (enabled, reversed, disabled) with exclusion rules, e.g. inline code disables the other inline formats.
+- Undo and redo, grouped by word and by deletion run.
+- HTML import and export (editor and message flavours) with a built-in forgiving parser.
+- Markdown import and export (editor and message flavours) using swift-markdown.
+- Links: create, edit text and URL together, remove; URL normalisation.
+- Mentions of users, rooms and `@room`; `MentionsState` for `m.mentions`; Matrix permalink parsing and a pluggable `MentionDetector`.
+- Suggestions for `@`, `#`, `/`, `:` and custom prefixes; slash-command completion.
+- Rich content insertion (paste) and document slicing (copy).
+
+### iOS composer (`SwiftlyComposer`)
+- `ComposerView` (SwiftUI) and `ComposerViewModel` (`@Observable`), with content-driven sizing, placeholder and focus control.
+- TextKit 2 text view drawing list markers, quote bars and code backgrounds without inserting characters.
+- `ComposerStyle`, `BlockStyle` and pill mentions through `MentionRenderer`; light and dark mode.
+- Key commands (Return to send), ⌘B/⌘I/⌘U, undo/redo through the model, rich HTML paste, copy and cut as HTML, and a paste handler for files.
+- Markdown editing mode.
+- Native typing: autocorrection, predictions, dictation and IME composition sync to the model once committed.
+- Right-to-left paragraphs with mirrored decorations.
+
+### Project
+- Example app with toolbar, suggestions and link editor, plus UI tests.
+- Snapshot tests with reference images for iOS 18 and iOS 27.
+- DocC documentation and GitHub Actions CI.
+
+### Known limitations
+- Markdown cannot express empty paragraphs or whitespace at the edges of formatted text.
+- On iOS 27, typing in a right-to-left paragraph restyles it once per keystroke, because iOS resets its writing direction.
+
