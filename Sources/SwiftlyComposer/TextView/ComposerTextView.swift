@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 @MainActor
 protocol ComposerTextViewHandler: AnyObject {
     func apply(_ action: ComposerAction)
+    func inputDidCommit()
     func handleReturn() -> Bool
     func handleBackspaceAtParagraphStart() -> Bool
     func paste(from pasteboard: UIPasteboard)
@@ -113,6 +114,34 @@ public final class ComposerTextView: UITextView {
             return
         }
         super.deleteBackward()
+    }
+
+    // MARK: - Composition and dictation
+
+    /// While dictation shows its placeholder, the text is in flux; the model
+    /// catches up once the result is in.
+    private(set) var isAwaitingDictation = false
+
+    public override func unmarkText() {
+        super.unmarkText()
+        handler?.inputDidCommit()
+    }
+
+    public override var insertDictationResultPlaceholder: Any {
+        isAwaitingDictation = true
+        return super.insertDictationResultPlaceholder
+    }
+
+    public override func removeDictationResultPlaceholder(_ placeholder: Any, willInsertResult: Bool) {
+        super.removeDictationResultPlaceholder(placeholder, willInsertResult: willInsertResult)
+        isAwaitingDictation = false
+        handler?.inputDidCommit()
+    }
+
+    public override func dictationRecognitionFailed() {
+        super.dictationRecognitionFailed()
+        isAwaitingDictation = false
+        handler?.inputDidCommit()
     }
 
     // MARK: - Formatting shortcuts (⌘B, ⌘I, ⌘U and the edit menu)

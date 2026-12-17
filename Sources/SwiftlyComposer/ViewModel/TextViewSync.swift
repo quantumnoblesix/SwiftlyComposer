@@ -194,15 +194,24 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
             updateContentHeight()
             return
         }
-        guard textView.markedTextRange == nil else {
+        // Wait for IME composition and dictation to finish before updating the model.
+        guard textView.markedTextRange == nil, !self.textView.isAwaitingDictation else {
             updateContentHeight()
             return
         }
         reconcile()
     }
 
+    /// Called when marked text is committed or dictation finishes.
+    func inputDidCommit() {
+        guard !isApplying, !viewModel.isPlainTextMode, textView.markedTextRange == nil, !textView.isAwaitingDictation,
+              textView.textStorage.string != viewModel.model.document.renderedText
+        else { return }
+        reconcile()
+    }
+
     func textViewDidChangeSelection(_ textView: UITextView) {
-        guard !isApplying, !viewModel.isPlainTextMode, textView.markedTextRange == nil,
+        guard !isApplying, !viewModel.isPlainTextMode, textView.markedTextRange == nil, !self.textView.isAwaitingDictation,
               textView.textStorage.string == viewModel.model.document.renderedText
         else { return }
         let range = TextRange(textView.selectedRange)
