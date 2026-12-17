@@ -6,8 +6,8 @@ It aims to cover inline and block formatting, links, mentions, suggestions, slas
 HTML/Markdown output and a SwiftUI composer view.
 See [ROADMAP.md](ROADMAP.md) for the plan and progress.
 
-> **Status:** early development. The editing engine (`ComposerCore`) is feature-complete:
-> formatting, HTML/Markdown, links, mentions and suggestions. The UI layer is next.
+> **Status:** early development. The editing engine and the SwiftUI composer are in place;
+> hardening for the system keyboard (IME, dictation, predictions) and release work are next.
 
 ## Requirements
 
@@ -19,7 +19,40 @@ See [ROADMAP.md](ROADMAP.md) for the plan and progress.
 | Product | Contents |
 |---|---|
 | `ComposerCore` | Platform-independent editing engine: document model, editing operations, action states, undo/redo, HTML and Markdown import/export, links, mentions, suggestions |
-| `SwiftlyComposer` | The composer UI (coming in M4); re-exports `ComposerCore` |
+| `SwiftlyComposer` | The iOS composer: `ComposerView` (SwiftUI), `ComposerViewModel`, `ComposerTextView` (TextKit 2), styling and mention pills; re-exports `ComposerCore` |
+
+## Using the composer
+
+```swift
+import SwiftUI
+import SwiftlyComposer
+
+struct ChatInput: View {
+    @State private var composer = ComposerViewModel()
+
+    var body: some View {
+        ComposerView(
+            viewModel: composer,
+            placeholder: "Message",
+            keyCommands: [.enter { send() }]          // Return on a hardware keyboard
+        )
+        Button("Bold") { composer.apply(.bold) }
+            .disabled(composer.actionStates[.bold] == .disabled)
+    }
+
+    private func send() {
+        let content = composer.content               // markdown (body) + html (formatted_body)
+        let mentions = composer.mentionsState         // for m.mentions
+        // … send it …
+        composer.clear()
+    }
+}
+```
+
+`composer.suggestion` tells you when to show a user, room, command or emoji list, and
+`composer.insertMention(_:replacing:)`, `setCommand(_:)` and `replaceText(of:with:)` complete it.
+`composer.linkAction` tells a link button what to offer. See the example app for a complete
+toolbar, suggestion list and link editor.
 
 ## Using the engine
 
@@ -62,10 +95,22 @@ composer.mentionsState.userIDs                        // ["@alice:example.org"]
 
 - [swift-markdown](https://github.com/swiftlang/swift-markdown) (Apache-2.0) for Markdown parsing.
 
+## Example app
+
+```bash
+cd Example && xcodegen generate && open SwiftlyComposerExample.xcodeproj
+```
+
 ## Development
 
 ```bash
 swift test
+```
+
+The UIKit tests need an iOS simulator. Set `TEST_RUNNER_SNAPSHOT_DIR` to also write snapshot images:
+
+```bash
+xcodebuild test -scheme SwiftlyComposer-Package -destination 'platform=iOS Simulator,name=iPhone 16' -only-testing:SwiftlyComposerTests
 ```
 
 Model tests use a compact markup for documents and selections, for example `> - he<b>{llo}|</b>`
