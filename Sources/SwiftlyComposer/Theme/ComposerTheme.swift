@@ -142,8 +142,8 @@ public struct ComposerTheme {
     }
 
     public struct Metrics {
-        /// Corner radius of the field; `nil` makes it a capsule while it has one line.
-        public var fieldCornerRadius: CGFloat?
+        /// Corner radius of the field; a single line is never rounder than a capsule.
+        public var fieldCornerRadius: CGFloat
         /// Space between the field's edge and its text.
         public var fieldPadding: EdgeInsets
         /// Size of the round buttons next to the field.
@@ -154,7 +154,7 @@ public struct ComposerTheme {
         public var barPadding: EdgeInsets
 
         public init(
-            fieldCornerRadius: CGFloat? = nil,
+            fieldCornerRadius: CGFloat = 20,
             fieldPadding: EdgeInsets = EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14),
             buttonSize: CGFloat = 38,
             spacing: CGFloat = 8,
@@ -170,6 +170,8 @@ public struct ComposerTheme {
 
     public struct Icons {
         public var send: Image
+        /// The send button while editing a message.
+        public var confirmEdit: Image
         public var attach: Image
         public var formatting: Image
         public var voice: Image
@@ -185,6 +187,7 @@ public struct ComposerTheme {
 
         public init(
             send: Image = Image(systemName: "arrow.up"),
+            confirmEdit: Image = Image(systemName: "checkmark"),
             attach: Image = Image(systemName: "plus"),
             formatting: Image = Image(systemName: "textformat"),
             voice: Image = Image(systemName: "mic.fill"),
@@ -198,6 +201,7 @@ public struct ComposerTheme {
             actions: [ComposerAction: Image] = Icons.defaultActionIcons
         ) {
             self.send = send
+            self.confirmEdit = confirmEdit
             self.attach = attach
             self.formatting = formatting
             self.voice = voice
@@ -255,6 +259,8 @@ public struct ComposerStrings {
     public var editing = "Editing"
     /// `%@` is the name of the message's sender.
     public var replyingTo = "Replying to %@"
+    /// `%@` is the name of the message's sender.
+    public var replyingInThread = "Replying in thread to %@"
     public var addLink = "Add link"
     public var editLink = "Edit link"
     public var removeLink = "Remove link"
@@ -311,12 +317,18 @@ public struct ComposerStrings {
 
 extension View {
     /// Fills the view with a composer surface in `shape`.
+    ///
+    /// Glass is drawn as a separate shape behind the content: on iOS 26 and
+    /// later, content inside `glassEffect` is re-hosted by SwiftUI, which
+    /// breaks a focused text view (it resigns and the view graph cycles).
     @ViewBuilder
     func composerSurface<S: Shape>(_ surface: ComposerSurface, in shape: S, interactive: Bool = false) -> some View {
         switch surface {
         case .glass:
             if #available(iOS 26.0, *) {
-                self.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+                self.background {
+                    Color.clear.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+                }
             } else {
                 self.background(.regularMaterial, in: shape)
             }
@@ -331,7 +343,9 @@ extension View {
     @ViewBuilder
     func composerProminentSurface<S: Shape>(_ surface: ComposerSurface, tint: Color, in shape: S) -> some View {
         if case .glass = surface, #available(iOS 26.0, *) {
-            self.glassEffect(.regular.tint(tint).interactive(), in: shape)
+            self.background {
+                Color.clear.glassEffect(.regular.tint(tint).interactive(), in: shape)
+            }
         } else {
             self.background(tint, in: shape)
         }

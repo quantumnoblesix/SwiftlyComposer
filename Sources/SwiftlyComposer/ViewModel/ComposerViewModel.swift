@@ -72,6 +72,43 @@ public final class ComposerViewModel {
         }
     }
 
+    // MARK: Composer bar state
+
+    /// Whether the message is new, a reply or an edit; ``ComposerBar`` shows a banner for replies and edits.
+    public internal(set) var mode: ComposerMode = .newMessage
+
+    /// Shows the formatting toolbar in ``ComposerBar``.
+    public var isFormattingToolbarVisible = false
+
+    /// What Return on the software keyboard does. With `.send`, Shift-Return
+    /// on a hardware keyboard still starts a new paragraph.
+    public var returnKeyBehavior: ReturnKeyBehavior = .newline {
+        didSet { textView.returnKeyBehavior = returnKeyBehavior }
+    }
+
+    /// The most characters a message may have; ``ComposerBar`` shows a counter near it.
+    public var characterLimit: Int? {
+        get { model.characterLimit }
+        set { model.characterLimit = newValue }
+    }
+
+    /// Set to `false` while the app can't send (for example, the room is read-only).
+    public var isSendingAllowed = true
+
+    /// Markdown shortcuts converted while typing; `[]` for manual formatting only.
+    public var autoFormatting: AutoFormatting {
+        get { model.autoFormatting }
+        set { model.autoFormatting = newValue }
+    }
+
+    /// Receives messages from ``send()``; ``ComposerBar`` sets it from its `onSend`.
+    @ObservationIgnored public var onSend: ((ComposerMessage) -> Void)?
+
+    /// The content before editing started, restored by ``cancelMode()``.
+    @ObservationIgnored private var draftBeforeEditing: ComposerDraft?
+    /// The Markdown of the message being edited, to tell whether it changed.
+    private var originalEditMarkdown: String?
+
     /// The text view. Use it for things the view model doesn't cover, such as
     /// `inputAccessoryView` or `returnKeyType`.
     @ObservationIgnored public let textView: ComposerTextView
@@ -97,6 +134,7 @@ public final class ComposerViewModel {
         textView.delegate = sync
         textView.handler = sync
         textView.formatTitles = theme.strings.formatMenuTitles
+        textView.returnKeyBehavior = returnKeyBehavior
         sync.render(model.setContent(Document()))
     }
 
@@ -170,6 +208,80 @@ public final class ComposerViewModel {
 
     public func setCommand(_ name: String) {
         sync.perform { $0.setCommand(name) }
+    }
+
+    // MARK: - Reply, edit and send
+
+    /// Replies to a message; the bar shows a banner until sending or ``cancelMode()``.
+    public func startReply(_ reply: ComposerReply) {
+        if case .edit = mode { cancelMode() }
+        mode = .reply(reply)
+        focus()
+    }
+
+    /// Edits a message: saves the current draft and loads `html` into the composer.
+    public func startEditing(_ edit: ComposerEdit, html: String) {
+        if case .edit = mode {} else { draftBeforeEditing = draft }
+        mode = .edit(edit)
+        setContent(html: html)
+        originalEditMarkdown = model.markdown
+        focus()
+    }
+
+    /// Leaves reply or edit mode. Leaving an edit restores the draft from before it.
+    public func cancelMode() {
+        if case .edit = mode, let saved = draftBeforeEditing {
+            restore(saved)
+        }
+        draftBeforeEditing = nil
+        originalEditMarkdown = nil
+        mode = .newMessage
+    }
+
+    /// Whether ``send()`` would send: there is text, sending is allowed and an
+    /// edit has changed something.
+    public var canSend: Bool {
+        guard isSendingAllowed else { return false }
+        let text = isPlainTextMode ? plainText : model.plainText
+        guard text.contains(where: { !$0.isWhitespace }) else { return false }
+        if case .edit = mode, let originalEditMarkdown {
+            return (isPlainTextMode ? plainText : model.markdown) != originalEditMarkdown
+        }
+        return true
+    }
+
+    /// Passes the content to ``onSend`` and empties the composer. An unchanged
+    /// edit just leaves edit mode.
+    public func send() {
+        if case .edit = mode, !canSend, isSendingAllowed {
+            cancelMode()
+            return
+        }
+        guard canSend else { return }
+        sync.commitInput()
+        onSend?(.text(content, mentions: mentionsState, mode: mode))
+        clear()
+        draftBeforeEditing = nil
+        originalEditMarkdown = nil
+        mode = .newMessage
+    }
+
+    // MARK: - Drafts
+
+    /// The content as a draft to save, e.g. when leaving the screen.
+    public var draft: ComposerDraft {
+        isPlainTextMode
+            ? ComposerDraft(html: nil, markdown: plainText)
+            : ComposerDraft(html: model.document.isEmpty && model.document.paragraphs.count == 1 ? nil : model.html, markdown: model.markdown)
+    }
+
+    /// Loads a saved draft.
+    public func restore(_ draft: ComposerDraft) {
+        if let html = draft.html {
+            setContent(html: html)
+        } else {
+            setContent(markdown: draft.markdown)
+        }
     }
 
     // MARK: - Focus
