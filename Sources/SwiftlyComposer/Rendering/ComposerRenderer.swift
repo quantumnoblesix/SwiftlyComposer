@@ -12,6 +12,16 @@ struct ComposerRenderer {
     var style: ComposerStyle
     var mentionRenderer: any MentionRenderer
     var traitCollection: UITraitCollection
+    /// Reuses pill attachments between renders, so unchanged mentions keep
+    /// equal attributes and the text view isn't edited for them.
+    var attachmentCache: MentionAttachmentCache?
+
+    private func attachment(for mention: Mention) -> NSTextAttachment {
+        if let cached = attachmentCache?.attachments[mention] { return cached }
+        let attachment = mentionRenderer.attachment(for: mention, style: style, traitCollection: traitCollection)
+        attachmentCache?.attachments[mention] = attachment
+        return attachment
+    }
 
     func attributedString(for document: Document) -> NSAttributedString {
         let result = NSMutableAttributedString()
@@ -28,7 +38,7 @@ struct ComposerRenderer {
                         .merging(paragraphAttributes) { _, new in new }
                     result.append(NSAttributedString(string: String(Inline.lineBreakCharacter), attributes: attributes))
                 case .mention(let mention):
-                    let attachment = mentionRenderer.attachment(for: mention, style: style, traitCollection: traitCollection)
+                    let attachment = attachment(for: mention)
                     let string = NSMutableAttributedString(attachment: attachment)
                     let attributes = textAttributes(for: .plain, inCodeBlock: false).merging(paragraphAttributes) { _, new in new }
                     string.addAttributes(attributes, range: NSRange(location: 0, length: string.length))
@@ -187,6 +197,12 @@ struct ComposerRenderer {
         }
         return start + count
     }
+}
+
+/// Pill attachments by mention. Cleared when the style, renderer or traits change.
+@MainActor
+final class MentionAttachmentCache {
+    var attachments: [Mention: NSTextAttachment] = [:]
 }
 
 extension UIFont {

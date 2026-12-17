@@ -16,6 +16,7 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
     private unowned let viewModel: ComposerViewModel
     private var isApplying = false
     private var pendingEdit: (range: NSRange, text: String)?
+    private let attachmentCache = MentionAttachmentCache()
 
     init(viewModel: ComposerViewModel) {
         self.viewModel = viewModel
@@ -24,7 +25,12 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
     private var textView: ComposerTextView { viewModel.textView }
 
     private var renderer: ComposerRenderer {
-        ComposerRenderer(style: viewModel.style, mentionRenderer: viewModel.mentionRenderer, traitCollection: textView.traitCollection)
+        ComposerRenderer(
+            style: viewModel.style,
+            mentionRenderer: viewModel.mentionRenderer,
+            traitCollection: textView.traitCollection,
+            attachmentCache: attachmentCache
+        )
     }
 
     // MARK: - Model → view
@@ -61,6 +67,7 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
     }
 
     func rerender() {
+        attachmentCache.attachments.removeAll()
         if viewModel.isPlainTextMode {
             setPlainText(viewModel.plainText)
         } else {
@@ -76,12 +83,7 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
         let attributed = renderer.attributedString(for: document)
         let storage = textView.textStorage
         if storage.string == attributed.string {
-            // Same characters: restyle in place, which keeps autocorrection state.
-            storage.beginEditing()
-            attributed.enumerateAttributes(in: NSRange(location: 0, length: attributed.length)) { attributes, range, _ in
-                storage.setAttributes(attributes, range: range)
-            }
-            storage.endEditing()
+            restyle(storage, as: attributed)
         } else {
             // Tell the keyboard, so predictions and autocorrection restart from the new text.
             textView.inputDelegate?.textWillChange(textView)
@@ -93,6 +95,27 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
         if textView.isFirstResponder {
             textView.scrollRangeToVisible(textView.selectedRange)
         }
+    }
+
+    /// Sets the attributes of runs that differ from `attributed`, leaving the
+    /// characters alone. Typing usually changes no attributes, so the text
+    /// storage isn't edited and autocorrection, spell checking and inline
+    /// predictions carry on undisturbed.
+    private func restyle(_ storage: NSTextStorage, as attributed: NSAttributedString) {
+        var changes: [(NSRange, [NSAttributedString.Key: Any])] = []
+        attributed.enumerateAttributes(in: NSRange(location: 0, length: attributed.length)) { attributes, range, _ in
+            var effective = NSRange()
+            let current = storage.attributes(at: range.location, longestEffectiveRange: &effective, in: range)
+            if effective != range || !NSDictionary(dictionary: current).isEqual(to: attributes) {
+                changes.append((range, attributes))
+            }
+        }
+        guard !changes.isEmpty else { return }
+        storage.beginEditing()
+        for (range, attributes) in changes {
+            storage.setAttributes(attributes, range: range)
+        }
+        storage.endEditing()
     }
 
     private func setSelection(_ range: TextRange) {

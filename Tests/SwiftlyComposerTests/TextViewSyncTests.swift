@@ -181,6 +181,18 @@ func expectInSync(_ viewModel: ComposerViewModel, sourceLocation: SourceLocation
         #expect(composer.height(forWidth: 320) == composer.maxExpandedHeight)
     }
 
+    @Test func typingDoesNotRestyleUnchangedText() {
+        let composer = makeComposer()
+        composer.setContent(markdown: "**bold** and [Alice](https://matrix.to/#/@alice:x.org)")
+        composer.textView.selectedRange = NSRange(location: composer.model.document.length, length: 0)
+        let counter = EditCounter(storage: composer.textView.textStorage)
+        composer.textView.insertText(" ")
+        composer.textView.insertText("x")
+        // Only UIKit's own two insertions: no restyling edits on top.
+        #expect(counter.edits == 2)
+        expectInSync(composer)
+    }
+
     @Test func differenceKeepsSurrogatePairsWhole() {
         let (range, text) = TextViewSync.difference(from: "a😀b", to: "a😁b")
         #expect(range == TextRange(start: 1, end: 3))
@@ -213,6 +225,24 @@ func expectInSync(_ viewModel: ComposerViewModel, sourceLocation: SourceLocation
         composer.sync.textViewDidChange(composer.textView)
         #expect(composer.model.markdown == "**a**a")
         expectInSync(composer)
+    }
+}
+/// Counts character and attribute edits of a text storage.
+@MainActor
+final class EditCounter {
+    var edits = 0
+    private var observer: NSObjectProtocol?
+
+    init(storage: NSTextStorage) {
+        observer = NotificationCenter.default.addObserver(
+            forName: NSTextStorage.didProcessEditingNotification, object: storage, queue: nil
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.edits += 1 }
+        }
+    }
+
+    isolated deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
     }
 }
 #endif
