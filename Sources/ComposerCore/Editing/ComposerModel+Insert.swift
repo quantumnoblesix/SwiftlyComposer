@@ -49,3 +49,24 @@ extension ComposerModel {
         return makeUpdate(.replaceAll(document, selection: selection))
     }
 }
+
+extension Document {
+    /// The part of the document inside `range`, e.g. to copy a selection.
+    /// A slice of a single paragraph keeps only its inline content, so
+    /// pasting it does not bring the paragraph's blocks along.
+    public func slice(_ range: TextRange) -> Document {
+        let range = range.clamped(to: length)
+        let first = location(of: range.start)
+        let last = location(of: range.end)
+        if first.paragraph == last.paragraph {
+            let inlines = paragraphs[first.paragraph].inlines.slice(from: first.offset, to: last.offset)
+            return Document(paragraphs: [Paragraph(inlines: inlines)])
+        }
+        return Document(paragraphs: (first.paragraph...last.paragraph).map { index in
+            let paragraph = paragraphs[index]
+            let start = index == first.paragraph ? first.offset : 0
+            let end = index == last.paragraph ? last.offset : paragraph.length
+            return Paragraph(containers: paragraph.containers, inlines: paragraph.inlines.slice(from: start, to: end))
+        })
+    }
+}

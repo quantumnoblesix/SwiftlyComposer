@@ -51,3 +51,22 @@ import Testing
         #expect(m.insert(Document()).textUpdate == .keep)
     }
 }
+
+@Suite struct SliceTests {
+    @Test func singleParagraphSliceDropsBlocks() {
+        let doc = document("- a<b>bc</b>d")
+        #expect(doc.slice(TextRange(start: 1, end: 3)).debugDescription == "<b>bc</b>")
+    }
+
+    @Test func multiParagraphSliceKeepsBlocks() {
+        let doc = document("ab\n- cd\n> ef")
+        #expect(doc.slice(TextRange(start: 1, end: 7)).debugDescription == "b\n- cd\n> e")
+    }
+
+    @Test func copyThenPasteRoundTrips() {
+        var m = model("x|")
+        let source = document("a\n- <b>b</b>\nc")
+        m.insert(source.slice(TextRange(start: 0, end: source.length)))
+        #expect(m.debugMarkup == "xa\n- <b>b</b>\nc|")
+    }
+}

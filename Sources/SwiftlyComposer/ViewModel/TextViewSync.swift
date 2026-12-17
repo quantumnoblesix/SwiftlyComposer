@@ -1,0 +1,336 @@
+#if canImport(UIKit)
+import UIKit
+import UniformTypeIdentifiers
+
+/// Keeps the text view and the ``ComposerModel`` in step.
+///
+/// Typing, autocorrection, dictation and IME input are applied by UIKit
+/// itself, so the system keyboard behaves natively; once the text is
+/// committed (no marked text), the change is found by comparing the view's
+/// text with the model's and replayed on the model, which then restyles the
+/// text in place. Return and deleting a paragraph break are handled by the
+/// model directly, because their meaning depends on blocks (leaving a list,
+/// outdenting). Commands such as formatting re-render from the model.
+@MainActor
+final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler {
+    private unowned let viewModel: ComposerViewModel
+    private var isApplying = false
+    private var pendingEdit: (range: NSRange, text: String)?
+
+    init(viewModel: ComposerViewModel) {
+        self.viewModel = viewModel
+    }
+
+    private var textView: ComposerTextView { viewModel.textView }
+
+    private var renderer: ComposerRenderer {
+        ComposerRenderer(style: viewModel.style, mentionRenderer: viewModel.mentionRenderer, traitCollection: textView.traitCollection)
+    }
+
+    // MARK: - Model → view
+
+    /// Runs a model change and shows its result.
+    func perform(_ change: (inout ComposerModel) -> ComposerUpdate) {
+        guard !viewModel.isPlainTextMode else { return }
+        commitPendingInput()
+        render(change(&viewModel.model))
+    }
+
+    func apply(_ action: ComposerAction) {
+        if viewModel.isPlainTextMode {
+            switch action {
+            case .undo: textView.undoManager?.undo()
+            case .redo: textView.undoManager?.redo()
+            default: break
+            }
+            return
+        }
+        perform { $0.apply(action) }
+    }
+
+    func render(_ update: ComposerUpdate) {
+        switch update.textUpdate {
+        case .keep:
+            break
+        case .select(let range):
+            setSelection(range)
+        case .replaceAll(let document, let selection):
+            show(document, selection: selection)
+        }
+        publish(update)
+    }
+
+    func rerender() {
+        if viewModel.isPlainTextMode {
+            setPlainText(viewModel.plainText)
+        } else {
+            show(viewModel.model.document, selection: viewModel.model.selection)
+            refreshTypingAttributes()
+        }
+    }
+
+    private func show(_ document: Document, selection: TextRange) {
+        isApplying = true
+        defer { isApplying = false }
+
+        let attributed = renderer.attributedString(for: document)
+        let storage = textView.textStorage
+        if storage.string == attributed.string {
+            // Same characters: restyle in place, which keeps autocorrection state.
+            storage.beginEditing()
+            attributed.enumerateAttributes(in: NSRange(location: 0, length: attributed.length)) { attributes, range, _ in
+                storage.setAttributes(attributes, range: range)
+            }
+            storage.endEditing()
+        } else {
+            storage.setAttributedString(attributed)
+        }
+        setSelection(selection)
+        textView.trailingDecoration = renderer.trailingDecoration(for: document)
+        if textView.isFirstResponder {
+            textView.scrollRangeToVisible(textView.selectedRange)
+        }
+    }
+
+    private func setSelection(_ range: TextRange) {
+        let range = NSRange(range)
+        guard textView.selectedRange != range else { return }
+        isApplying = true
+        textView.selectedRange = range
+        isApplying = false
+    }
+
+    private func publish(_ update: ComposerUpdate) {
+        let model = viewModel.model
+        viewModel.actionStates = update.actionStates
+        viewModel.linkAction = update.linkAction
+        viewModel.suggestion = update.suggestion
+        viewModel.isEmpty = model.document.paragraphs == [Paragraph()]
+        refreshTypingAttributes()
+
+        let autocorrection: UITextAutocorrectionType = model.isComposingCommand ? .no : .default
+        if textView.autocorrectionType != autocorrection {
+            textView.autocorrectionType = autocorrection
+            if textView.isFirstResponder { textView.reloadInputViews() }
+        }
+        updateContentHeight()
+    }
+
+    private func refreshTypingAttributes() {
+        guard !viewModel.isPlainTextMode, textView.markedTextRange == nil else { return }
+        textView.typingAttributes = renderer.typingAttributes(for: viewModel.model)
+    }
+
+    private func updateContentHeight() {
+        let width = textView.bounds.width
+        guard width > 0 else { return }
+        let height = textView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        if abs(viewModel.contentHeight - height) > 0.5 {
+            viewModel.contentHeight = height
+        }
+    }
+
+    // MARK: - View → model
+
+    func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        guard !viewModel.isPlainTextMode, !isApplying, textView.markedTextRange == nil else { return true }
+        commitPendingInput()
+
+        if text == "\n" {
+            if TextRange(range) != viewModel.model.selection {
+                _ = viewModel.model.select(TextRange(range))
+            }
+            perform { $0.enter() }
+            return false
+        }
+
+        if text.isEmpty, range.length > 0,
+           (textView.text as NSString).substring(with: range).contains("\n") {
+            let selected = textView.selectedRange
+            if range.length == 1, selected.length == 0 {
+                let isBackspace = NSMaxRange(range) == selected.location
+                perform { isBackspace ? $0.backspace() : $0.delete() }
+            } else {
+                perform { $0.replaceText(in: TextRange(range), with: "") }
+            }
+            return false
+        }
+
+        pendingEdit = (range, text)
+        return true
+    }
+
+    func textViewDidChange(_ textView: UITextView) {
+        guard !isApplying else { return }
+        if viewModel.isPlainTextMode {
+            viewModel.plainText = textView.text
+            viewModel.isEmpty = textView.text.isEmpty
+            updateContentHeight()
+            return
+        }
+        guard textView.markedTextRange == nil else {
+            updateContentHeight()
+            return
+        }
+        reconcile()
+    }
+
+    func textViewDidChangeSelection(_ textView: UITextView) {
+        guard !isApplying, !viewModel.isPlainTextMode, textView.markedTextRange == nil,
+              textView.textStorage.string == viewModel.model.document.renderedText
+        else { return }
+        let range = TextRange(textView.selectedRange)
+        guard range != viewModel.model.selection else { return }
+        render(viewModel.model.select(range))
+    }
+
+    func textViewDidBeginEditing(_ textView: UITextView) {
+        viewModel.isFocused = true
+    }
+
+    func textViewDidEndEditing(_ textView: UITextView) {
+        viewModel.isFocused = false
+    }
+
+    /// Commits marked (IME) text and brings the model up to date with the view.
+    private func commitPendingInput() {
+        if textView.markedTextRange != nil {
+            textView.unmarkText()
+        }
+        if textView.textStorage.string != viewModel.model.document.renderedText {
+            reconcile()
+        }
+    }
+
+    /// Replays the difference between the view's text and the model's on the model.
+    private func reconcile() {
+        defer { pendingEdit = nil }
+        let viewText = textView.textStorage.string
+        let modelText = viewModel.model.document.renderedText
+        guard viewText != modelText else { return }
+
+        let range: TextRange
+        let replacement: String
+        if let edit = pendingEdit,
+           edit.range.location + edit.range.length <= (modelText as NSString).length,
+           (modelText as NSString).replacingCharacters(in: edit.range, with: edit.text) == viewText {
+            range = TextRange(edit.range)
+            replacement = edit.text
+        } else {
+            (range, replacement) = Self.difference(from: modelText, to: viewText)
+        }
+
+        render(viewModel.model.replaceText(in: range, with: replacement))
+
+        // Keep the caret where UIKit put it (e.g. after autocorrection) when the texts agree.
+        let viewSelection = TextRange(textView.selectedRange)
+        if viewModel.model.document.renderedText == textView.textStorage.string,
+           viewSelection != viewModel.model.selection {
+            render(viewModel.model.select(viewSelection))
+        }
+    }
+
+    /// The smallest replacement that turns `old` into `new`, on Unicode scalar boundaries.
+    static func difference(from old: String, to new: String) -> (TextRange, String) {
+        let old = Array(old.utf16)
+        let new = Array(new.utf16)
+        var prefix = 0
+        while prefix < old.count, prefix < new.count, old[prefix] == new[prefix] { prefix += 1 }
+        if prefix > 0, UTF16.isLeadSurrogate(old[prefix - 1]) { prefix -= 1 }
+        var suffix = 0
+        while suffix < old.count - prefix, suffix < new.count - prefix,
+              old[old.count - 1 - suffix] == new[new.count - 1 - suffix] {
+            suffix += 1
+        }
+        if suffix > 0, UTF16.isTrailSurrogate(old[old.count - suffix]) { suffix -= 1 }
+        let replacement = String(decoding: new[prefix..<(new.count - suffix)], as: UTF16.self)
+        return (TextRange(start: prefix, end: old.count - suffix), replacement)
+    }
+
+    // MARK: - Plain-text mode
+
+    func plainTextModeDidChange() {
+        if viewModel.isPlainTextMode {
+            if textView.markedTextRange != nil { textView.unmarkText() }
+            if textView.textStorage.string != viewModel.model.document.renderedText { reconcile() }
+            textView.isPlainTextMode = true
+            setPlainText(viewModel.model.markdown)
+            viewModel.actionStates = Dictionary(uniqueKeysWithValues: ComposerAction.allCases.map { ($0, .disabled) })
+            viewModel.linkAction = .disabled
+            viewModel.suggestion = nil
+        } else {
+            textView.isPlainTextMode = false
+            render(viewModel.model.setContent(markdown: viewModel.plainText))
+        }
+    }
+
+    func setPlainText(_ text: String) {
+        isApplying = true
+        defer { isApplying = false }
+        let attributes: [NSAttributedString.Key: Any] = [.font: viewModel.style.font, .foregroundColor: viewModel.style.textColor]
+        textView.attributedText = NSAttributedString(string: text, attributes: attributes)
+        textView.typingAttributes = attributes
+        textView.trailingDecoration = nil
+        viewModel.plainText = text
+        viewModel.isEmpty = text.isEmpty
+        updateContentHeight()
+    }
+
+    // MARK: - ComposerTextViewHandler
+
+    func handleBackspaceAtStart() -> Bool {
+        commitPendingInput()
+        guard viewModel.model.selection == .cursor(0) else { return false }
+        let update = viewModel.model.backspace()
+        render(update)
+        return update.textUpdate != .keep
+    }
+
+    func paste(from pasteboard: UIPasteboard) {
+        if let data = pasteboard.data(forPasteboardType: UTType.html.identifier),
+           let html = String(data: data, encoding: .utf8) {
+            let fragment = Document(html: html, mentionDetector: viewModel.model.mentionDetector)
+            perform { $0.insert(fragment) }
+        } else if let string = pasteboard.string {
+            perform { $0.replaceText(string) }
+        }
+    }
+
+    func copySelection(to pasteboard: UIPasteboard, cut: Bool) -> Bool {
+        commitPendingInput()
+        let selection = viewModel.model.selection
+        guard !selection.isEmpty else { return false }
+        let fragment = viewModel.model.document.slice(selection)
+        pasteboard.setItems([[
+            UTType.html.identifier: fragment.html,
+            UTType.utf8PlainText.identifier: fragment.plainText,
+        ]])
+        if cut {
+            perform { $0.replaceText("") }
+        }
+        return true
+    }
+
+    func traitsDidChange() {
+        rerender()
+    }
+
+    var canUndo: Bool { viewModel.actionStates[.undo] == .enabled }
+    var canRedo: Bool { viewModel.actionStates[.redo] == .enabled }
+
+    func undo() { apply(.undo) }
+    func redo() { apply(.redo) }
+}
+
+extension NSRange {
+    init(_ range: TextRange) {
+        self.init(location: range.start, length: range.length)
+    }
+}
+
+extension TextRange {
+    init(_ range: NSRange) {
+        self.init(start: range.location, end: range.location + range.length)
+    }
+}
+#endif
