@@ -32,12 +32,16 @@ final class BlockDecoration: NSObject {
     let markerTrailingX: CGFloat
     let bars: [Bar]
     let backgrounds: [Background]
+    /// Positions are measured from the leading edge, which is the right edge
+    /// of a right-to-left paragraph.
+    let isRightToLeft: Bool
 
-    init(marker: NSAttributedString?, markerTrailingX: CGFloat, bars: [Bar], backgrounds: [Background]) {
+    init(marker: NSAttributedString?, markerTrailingX: CGFloat, bars: [Bar], backgrounds: [Background], isRightToLeft: Bool = false) {
         self.marker = marker
         self.markerTrailingX = markerTrailingX
         self.bars = bars
         self.backgrounds = backgrounds
+        self.isRightToLeft = isRightToLeft
     }
 
     var isEmpty: Bool { marker == nil && bars.isEmpty && backgrounds.isEmpty }
@@ -47,7 +51,7 @@ final class BlockDecoration: NSObject {
     override func isEqual(_ object: Any?) -> Bool {
         guard let other = object as? BlockDecoration else { return false }
         return marker == other.marker && markerTrailingX == other.markerTrailingX
-            && bars == other.bars && backgrounds == other.backgrounds
+            && bars == other.bars && backgrounds == other.backgrounds && isRightToLeft == other.isRightToLeft
     }
 
     override var hash: Int { bars.count ^ backgrounds.count ^ Int(markerTrailingX) }
@@ -61,7 +65,8 @@ final class BlockDecoration: NSObject {
         // Lines of the same block overlap by one point so no seam shows between them.
         for background in backgrounds {
             let height = rect.height + (background.roundsBottom ? 0 : Self.overlap)
-            let area = CGRect(x: rect.minX + background.x, y: rect.minY, width: rect.width - background.x, height: height)
+            let x = isRightToLeft ? rect.minX : rect.minX + background.x
+            let area = CGRect(x: x, y: rect.minY, width: rect.width - background.x, height: height)
             var corners: UIRectCorner = []
             if background.roundsTop { corners.formUnion([.topLeft, .topRight]) }
             if background.roundsBottom { corners.formUnion([.bottomLeft, .bottomRight]) }
@@ -75,11 +80,13 @@ final class BlockDecoration: NSObject {
         for bar in bars {
             bar.color.setFill()
             let height = rect.height + (bar.continues ? Self.overlap : 0)
-            UIBezierPath(rect: CGRect(x: rect.minX + bar.x, y: rect.minY, width: bar.width, height: height)).fill()
+            let x = isRightToLeft ? rect.maxX - bar.x - bar.width : rect.minX + bar.x
+            UIBezierPath(rect: CGRect(x: x, y: rect.minY, width: bar.width, height: height)).fill()
         }
         if let marker {
             let size = marker.size()
-            marker.draw(at: CGPoint(x: rect.minX + markerTrailingX - size.width, y: rect.minY + firstLineTop))
+            let x = isRightToLeft ? rect.maxX - markerTrailingX : rect.minX + markerTrailingX - size.width
+            marker.draw(at: CGPoint(x: x, y: rect.minY + firstLineTop))
         }
     }
 }

@@ -6,8 +6,8 @@ It aims to cover inline and block formatting, links, mentions, suggestions, slas
 HTML/Markdown output and a SwiftUI composer view.
 See [ROADMAP.md](ROADMAP.md) for the plan and progress.
 
-> **Status:** early development. The editing engine and the SwiftUI composer are in place;
-> hardening for the system keyboard (IME, dictation, predictions) and release work are next.
+> **Status:** early development. The editing engine and the SwiftUI composer are in place and
+> work with IME input, dictation, autocorrection and right-to-left text. Release work (CI, DocC) is next.
 
 ## Requirements
 

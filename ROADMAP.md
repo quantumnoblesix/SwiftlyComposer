@@ -65,12 +65,15 @@ Known limits: Markdown can't express empty paragraphs or whitespace at the edges
 - [x] Autocorrection off while composing a `/command`
 - [x] Sync design: UIKit applies typing, autocorrection, dictation and IME input natively; committed changes are replayed on the model, which restyles in place. Return and paragraph-joining Backspace go to the model.
 
-### M5 — System-keyboard robustness
-- [ ] Marked text / IME (CJK) reconciliation between text view and model
-- [ ] Dictation, predictive text, inline predictions, double-space → ". "
-- [ ] Spellcheck/autocorrect working on formatted text
-- [ ] Stop iOS from extending links while typing at a link boundary
-- [ ] RTL and per-paragraph writing direction
+### M5 — System-keyboard robustness ✅
+- [x] Marked text / IME (CJK): the model waits until composition is committed (by `unmarkText` or inserted text), and commands commit it first
+- [x] Dictation: syncing pauses while the dictation placeholder is shown
+- [x] Predictive text, inline predictions, autocorrection and spell checking: typing restyles only the runs whose attributes differ (usually none), so the keyboard's state isn't reset; mention pills are cached for the same reason
+- [x] Double-space → ". " and accepted predictions are replayed like any other replacement, keeping formatting
+- [x] Ambiguous edits (a character typed next to the same character) are placed at the cursor, so they get the right formatting
+- [x] Typing at the end of a link never extends it; the model, not UIKit, decides
+- [x] The keyboard is told about programmatic text changes, so predictions restart after sending or clearing
+- [x] Right-to-left: each paragraph takes the direction of its first strong letter (an empty one continues the previous paragraph); markers, quote bars and code backgrounds are mirrored
 
 ### M6 — Quality and release
 - [x] Model test suite using a compact selection DSL (e.g. `<b>he{llo</b> wor}|ld`)

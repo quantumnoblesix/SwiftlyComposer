@@ -181,6 +181,18 @@ func expectInSync(_ viewModel: ComposerViewModel, sourceLocation: SourceLocation
         #expect(composer.height(forWidth: 320) == composer.maxExpandedHeight)
     }
 
+    @Test func typingDoesNotRestyleUnchangedText() {
+        let composer = makeComposer()
+        composer.setContent(markdown: "**bold** and [Alice](https://matrix.to/#/@alice:x.org)")
+        composer.textView.selectedRange = NSRange(location: composer.model.document.length, length: 0)
+        let counter = EditCounter(storage: composer.textView.textStorage)
+        composer.textView.insertText(" ")
+        composer.textView.insertText("x")
+        // Only UIKit's own two insertions: no restyling edits on top.
+        #expect(counter.edits == 2)
+        expectInSync(composer)
+    }
+
     @Test func differenceKeepsSurrogatePairsWhole() {
         let (range, text) = TextViewSync.difference(from: "a😀b", to: "a😁b")
         #expect(range == TextRange(start: 1, end: 3))
@@ -188,6 +200,49 @@ func expectInSync(_ viewModel: ComposerViewModel, sourceLocation: SourceLocation
         let (insertRange, inserted) = TextViewSync.difference(from: "ab", to: "axb")
         #expect(insertRange == TextRange(start: 1, end: 1))
         #expect(inserted == "x")
+    }
+
+    @Test func ambiguousEditsMoveTowardsTheCursor() {
+        // "a" typed at the start of "aa" looks like an insertion at the end.
+        #expect(TextViewSync.difference(from: "aa", to: "aaa", near: 0) == (TextRange(start: 0, end: 0), "a"))
+        #expect(TextViewSync.difference(from: "aa", to: "aaa", near: 1) == (TextRange(start: 1, end: 1), "a"))
+        #expect(TextViewSync.difference(from: "aa", to: "aaa") == (TextRange(start: 2, end: 2), "a"))
+        // Deleting one "l" of "hello" with the cursor after the first one.
+        #expect(TextViewSync.difference(from: "hello", to: "helo", near: 3) == (TextRange(start: 3, end: 4), ""))
+        #expect(TextViewSync.difference(from: "hello", to: "helo", near: 2) == (TextRange(start: 2, end: 3), ""))
+        // A word-sized insertion.
+        #expect(TextViewSync.difference(from: "abab", to: "ababab", near: 0) == (TextRange(start: 0, end: 0), "ab"))
+    }
+
+    @Test func boldTypedBeforeMatchingCharacterStaysWhereTyped() {
+        let composer = makeComposer()
+        composer.textView.insertText("a")
+        composer.textView.selectedRange = NSRange(location: 0, length: 0)
+        composer.apply(.bold)
+        // Simulate an input path that skips the delegate and pending-edit hint.
+        composer.textView.textStorage.replaceCharacters(in: NSRange(location: 0, length: 0), with: "a")
+        composer.textView.selectedRange = NSRange(location: 1, length: 0)
+        composer.sync.textViewDidChange(composer.textView)
+        #expect(composer.model.markdown == "**a**a")
+        expectInSync(composer)
+    }
+}
+/// Counts character and attribute edits of a text storage.
+@MainActor
+final class EditCounter {
+    var edits = 0
+    private var observer: NSObjectProtocol?
+
+    init(storage: NSTextStorage) {
+        observer = NotificationCenter.default.addObserver(
+            forName: NSTextStorage.didProcessEditingNotification, object: storage, queue: nil
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.edits += 1 }
+        }
+    }
+
+    isolated deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
     }
 }
 #endif

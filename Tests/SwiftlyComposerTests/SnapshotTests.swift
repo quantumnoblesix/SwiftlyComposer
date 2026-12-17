@@ -39,6 +39,30 @@ import UIKit
         try snapshot(composer, name: style == .dark ? "rich-dark" : "rich-light")
     }
 
+    static let rightToLeftSample = """
+    שלום **עולם** ו-*SwiftlyComposer*
+    - פריט ראשון
+      - פריט מקונן
+    1. אחד
+    2. שניים
+    > ציטוט עם [קישור](https://example.org)
+
+    ```
+    let x = 1
+    ```
+    English stays left-to-right.
+    - מרחבא بالعالم
+    """
+
+    @Test func rightToLeftParagraphs() throws {
+        let composer = makeComposer(width: 360)
+        composer.setContent(markdown: Self.rightToLeftSample)
+        composer.textView.insertText("\n")
+        let decoration = try #require(composer.textView.trailingDecoration)
+        #expect(decoration.isRightToLeft)
+        try snapshot(composer, name: "right-to-left")
+    }
+
     @Test func emptyLastListItemShowsMarker() throws {
         let composer = makeComposer(width: 360)
         composer.setContent(markdown: "1. one")
