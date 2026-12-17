@@ -83,7 +83,10 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
             }
             storage.endEditing()
         } else {
+            // Tell the keyboard, so predictions and autocorrection restart from the new text.
+            textView.inputDelegate?.textWillChange(textView)
             storage.setAttributedString(attributed)
+            textView.inputDelegate?.textDidChange(textView)
         }
         setSelection(selection)
         textView.trailingDecoration = renderer.trailingDecoration(for: document)
