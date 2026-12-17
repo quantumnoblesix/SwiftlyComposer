@@ -11,7 +11,6 @@
 		5B22E4B77372D19ABB1C3815 /* SwiftlyComposer in Frameworks */ = {isa = PBXBuildFile; productRef = EF07B5CEB6B69CF87CE5CE83 /* SwiftlyComposer */; };
 		6B1801DCC45B53803D3B0473 /* ExampleApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B40CFC6C73697DE63A406C7 /* ExampleApp.swift */; };
 		780B113DCF1AF13DBCA4D976 /* ComposerUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC8310E0E45A4F1381703C8 /* ComposerUITests.swift */; };
-		E8697CF8E2102C4ACF157319 /* ComposerBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 357DFE2708E0F4973832B86F /* ComposerBar.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -26,7 +25,6 @@
 
 /* Begin PBXFileReference section */
 		0EF2364224971A61C57E2BE1 /* SwiftlyComposerExampleUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SwiftlyComposerExampleUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		357DFE2708E0F4973832B86F /* ComposerBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerBar.swift; sourceTree = "<group>"; };
 		3B40CFC6C73697DE63A406C7 /* ExampleApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExampleApp.swift; sourceTree = "<group>"; };
 		50608893B9B25F7C15696DF2 /* SwiftlyComposer */ = {isa = PBXFileReference; lastKnownFileType = folder; name = SwiftlyComposer; path = ..; sourceTree = SOURCE_ROOT; };
 		9773116B3FDCD4EB299CF32B /* SwiftlyComposerExample.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SwiftlyComposerExample.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -57,7 +55,6 @@
 		7F598D028FC48D88CE516B92 /* Sources */ = {
 			isa = PBXGroup;
 			children = (
-				357DFE2708E0F4973832B86F /* ComposerBar.swift */,
 				3B40CFC6C73697DE63A406C7 /* ExampleApp.swift */,
 				97D0262B095DF947737722DF /* SuggestionList.swift */,
 			);
@@ -176,7 +173,6 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				E8697CF8E2102C4ACF157319 /* ComposerBar.swift in Sources */,
 				6B1801DCC45B53803D3B0473 /* ExampleApp.swift in Sources */,
 				2F208571443A78ED513EA573 /* SuggestionList.swift in Sources */,
 			);

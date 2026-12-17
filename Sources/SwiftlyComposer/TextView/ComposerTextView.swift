@@ -8,6 +8,8 @@ protocol ComposerTextViewHandler: AnyObject {
     func apply(_ action: ComposerAction)
     func inputDidCommit()
     func handleReturn() -> Bool
+    func insertNewline()
+    func handleEscape() -> Bool
     func handleBackspaceAtParagraphStart() -> Bool
     func paste(from pasteboard: UIPasteboard)
     func copySelection(to pasteboard: UIPasteboard, cut: Bool) -> Bool
@@ -28,6 +30,14 @@ public final class ComposerTextView: UITextView {
     weak var handler: ComposerTextViewHandler?
 
     var composerKeyCommands: [ComposerKeyCommand] = []
+
+    /// With `.send`, Return sends and Shift-Return starts a new paragraph.
+    var returnKeyBehavior: ReturnKeyBehavior = .newline {
+        didSet {
+            returnKeyType = returnKeyBehavior == .send ? .send : .default
+            if isFirstResponder { reloadInputViews() }
+        }
+    }
     /// Receives pasted images, videos and files. Text is always pasted into the composer.
     var pasteHandler: (([NSItemProvider]) -> Void)?
     var isPlainTextMode = false
@@ -90,7 +100,23 @@ public final class ComposerTextView: UITextView {
             keyCommand.wantsPriorityOverSystemBehavior = true
             return keyCommand
         }
-        return (super.keyCommands ?? []) + commands
+        var builtIn: [UIKeyCommand] = []
+        if returnKeyBehavior == .send {
+            let newline = UIKeyCommand(input: "\r", modifierFlags: .shift, action: #selector(handleShiftReturn))
+            newline.wantsPriorityOverSystemBehavior = true
+            builtIn.append(newline)
+        }
+        let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(handleEscapeKey))
+        builtIn.append(escape)
+        return (super.keyCommands ?? []) + builtIn + commands
+    }
+
+    @objc private func handleShiftReturn() {
+        handler?.insertNewline()
+    }
+
+    @objc private func handleEscapeKey() {
+        _ = handler?.handleEscape()
     }
 
     @objc private func handleKeyCommand(_ keyCommand: UIKeyCommand) {
@@ -104,10 +130,19 @@ public final class ComposerTextView: UITextView {
     // as programmatic `insertText(_:)`.
 
     public override func insertText(_ text: String) {
-        if text == "\n", markedTextRange == nil, handler?.handleReturn() == true {
+        if text == "\n", markedTextRange == nil, !isInsertingNewline, handler?.handleReturn() == true {
             return
         }
         super.insertText(text)
+    }
+
+    private var isInsertingNewline = false
+
+    /// Inserts a newline without treating it as Return (plain-text mode with Return to send).
+    func insertTextIgnoringReturnHandling(_ text: String) {
+        isInsertingNewline = true
+        defer { isInsertingNewline = false }
+        insertText(text)
     }
 
     public override func deleteBackward() {

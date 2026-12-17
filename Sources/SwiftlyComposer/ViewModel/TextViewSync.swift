@@ -163,6 +163,10 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
         commitPendingInput()
 
         if text == "\n" {
+            if viewModel.returnKeyBehavior == .send {
+                viewModel.send()
+                return false
+            }
             if TextRange(range) != viewModel.model.selection {
                 _ = viewModel.model.select(TextRange(range))
             }
@@ -332,9 +336,36 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
     // MARK: - ComposerTextViewHandler
 
     func handleReturn() -> Bool {
+        if viewModel.returnKeyBehavior == .send {
+            viewModel.send()
+            return true
+        }
         guard !viewModel.isPlainTextMode else { return false }
         perform { $0.enter() }
         return true
+    }
+
+    func insertNewline() {
+        if viewModel.isPlainTextMode {
+            textView.insertTextIgnoringReturnHandling("\n")
+        } else {
+            perform { $0.enter() }
+        }
+    }
+
+    func handleEscape() -> Bool {
+        guard viewModel.mode != .newMessage else { return false }
+        viewModel.cancelMode()
+        return true
+    }
+
+    /// Commits marked text and brings the model up to date before reading it.
+    func commitInput() {
+        guard !viewModel.isPlainTextMode else {
+            if textView.markedTextRange != nil { textView.unmarkText() }
+            return
+        }
+        commitPendingInput()
     }
 
     /// Backspace at the start of a paragraph leaves or outdents blocks, so the

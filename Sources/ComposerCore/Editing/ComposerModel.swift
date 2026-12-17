@@ -19,6 +19,13 @@ public struct ComposerModel: Sendable {
     /// Extra prefixes that start a suggestion, e.g. `["!", "++"]`.
     public var customSuggestionPatterns: [String] = []
 
+    /// The most characters the content may have; typing and pasting stop at
+    /// the limit. `nil` for no limit.
+    public var characterLimit: Int?
+
+    /// The number of characters of the content, as counted against ``characterLimit``.
+    public var characterCount: Int { document.plainText.count }
+
     /// Markdown shortcuts converted while typing. Set to `[]` for manual
     /// formatting only.
     public var autoFormatting: AutoFormatting = .all
@@ -77,7 +84,12 @@ public struct ComposerModel: Sendable {
     @discardableResult
     public mutating func replaceText(in range: TextRange, with text: String) -> ComposerUpdate {
         let range = range.clamped(to: document.length)
-        let text = text.normalizingLineEndings()
+        var text = text.normalizingLineEndings()
+        if let characterLimit, !text.isEmpty {
+            let removed = document.slice(range).plainText.count
+            let available = max(0, characterLimit - (characterCount - removed))
+            if text.count > available { text = String(text.prefix(available)) }
+        }
         guard !(range.isEmpty && text.isEmpty) else { return makeUpdate(.keep) }
 
         let kind: History.EditKind
