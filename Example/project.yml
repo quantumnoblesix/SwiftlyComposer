@@ -24,3 +24,23 @@ targets:
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
+  SwiftlyComposerExampleUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: SwiftlyComposerExample
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.swiftlycomposer.example.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
+        TEST_TARGET_NAME: SwiftlyComposerExample
+schemes:
+  SwiftlyComposerExample:
+    build:
+      targets:
+        SwiftlyComposerExample: all
+    test:
+      targets:
+        - SwiftlyComposerExampleUITests

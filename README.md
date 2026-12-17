@@ -6,8 +6,18 @@ It aims to cover inline and block formatting, links, mentions, suggestions, slas
 HTML/Markdown output and a SwiftUI composer view.
 See [ROADMAP.md](ROADMAP.md) for the plan and progress.
 
-> **Status:** early development. The editing engine and the SwiftUI composer are in place and
-> work with IME input, dictation, autocorrection and right-to-left text. Release work (CI, DocC) is next.
+> **Status:** 0.1.0, the first release. While the version is 0.x, minor versions may change the API.
+> See [CHANGELOG.md](CHANGELOG.md).
+
+## Installation
+
+Add the package to your `Package.swift` (or in Xcode: File › Add Package Dependencies):
+
+```swift
+.package(url: "<repository URL>", from: "0.1.0")
+```
+
+and depend on the `SwiftlyComposer` product (or `ComposerCore` for the engine alone).
 
 ## Requirements
 
@@ -116,6 +126,15 @@ xcodebuild test -scheme SwiftlyComposer-Package -destination 'platform=iOS Simul
 Model tests use a compact markup for documents and selections, for example `> - he<b>{llo}|</b>`
 is a bullet item in a quote, with "llo" bold and selected. See
 `Sources/ComposerCore/Debug/DebugMarkup.swift`.
+
+## Documentation
+
+DocC catalogs ship with both modules: in Xcode, choose Product › Build Documentation. Start with
+*Getting started* in `SwiftlyComposer` and *Architecture* in `ComposerCore`.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch model, commit message convention and tests.
 
 ## License
 

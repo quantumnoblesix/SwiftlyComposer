@@ -75,9 +75,17 @@ Known limits: Markdown can't express empty paragraphs or whitespace at the edges
 - [x] The keyboard is told about programmatic text changes, so predictions restart after sending or clearing
 - [x] Right-to-left: each paragraph takes the direction of its first strong letter (an empty one continues the previous paragraph); markers, quote bars and code backgrounds are mirrored
 
-### M6 — Quality and release
+### M6 — Quality and release ✅
 - [x] Model test suite using a compact selection DSL (e.g. `<b>he{llo</b> wor}|ld`)
-- [x] UIKit sync tests and snapshot rendering on the iOS Simulator (`SwiftlyComposerTests`)
-- [ ] Snapshot reference images compared in CI, and XCUITests for typing flows
-- [x] Example app (`Example/`, generated with XcodeGen): toolbar, suggestions, link editor, Markdown mode
-- [ ] DocC documentation, CI (GitHub Actions), SemVer releases
+- [x] UIKit sync tests on the iOS Simulator (`SwiftlyComposerTests`)
+- [x] Snapshot tests compared against reference images for iOS 18 and iOS 27 (`__Snapshots__`)
+- [x] XCUITests for typing flows in the example app (formatting, lists with Return, mentions, undo)
+- [x] Example app (`Example/`, generated with XcodeGen)
+- [x] DocC documentation for both modules
+- [x] GitHub Actions CI: engine tests on macOS and Linux, iOS tests, UI tests, documentation
+- [x] SemVer releases with git-flow; first release 0.1.0
+
+## Next
+- [ ] Run CI on GitHub and fix what it finds (the Linux job hasn't run yet)
+- [ ] Device testing with Japanese/Chinese keyboards and dictation
+- [ ] Keep right-to-left paragraphs from restyling per keystroke on iOS 27

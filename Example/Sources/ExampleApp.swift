@@ -28,6 +28,7 @@ struct ContentView: View {
                 }
                 ComposerBar(composer: composer, send: send)
             }
+            .onAppear { composer.textView.accessibilityIdentifier = "composer" }
             .navigationTitle("SwiftlyComposer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -66,7 +67,9 @@ struct MessageList: View {
         List(messages) { message in
             VStack(alignment: .leading, spacing: 6) {
                 Text(message.content.markdown)
+                    .accessibilityIdentifier("message.markdown")
                 Text(message.content.html)
+                    .accessibilityIdentifier("message.html")
                     .font(.caption.monospaced())
                     .foregroundStyle(.secondary)
             }
