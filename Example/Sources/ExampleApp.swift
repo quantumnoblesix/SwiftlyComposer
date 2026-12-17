@@ -46,7 +46,10 @@ struct ContentView: View {
                             }
                         }
                 }
-                .onAppear { composer.textView.accessibilityIdentifier = "composer" }
+                .onAppear {
+                    composer.textView.accessibilityIdentifier = "composer"
+                    composer.voiceRecorder = AudioRecorder()
+                }
                 .navigationTitle("SwiftlyComposer")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -89,6 +92,10 @@ struct ContentView: View {
             case .newMessage:
                 messages.append(SentMessage(content: content))
             }
+        case .voice(let voice, _):
+            let duration = Duration.seconds(voice.duration).formatted(.time(pattern: .minuteSecond))
+            let text = "🎤 Voice message, \(duration)"
+            messages.append(SentMessage(content: ComposerContent(markdown: text, html: text), note: voice.fileURL.lastPathComponent))
         }
     }
 

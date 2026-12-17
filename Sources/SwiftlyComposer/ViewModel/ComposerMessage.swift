@@ -40,6 +40,8 @@ public struct ComposerEdit: Equatable, Sendable {
 public enum ComposerMessage: Sendable {
     /// A text message with its Markdown and HTML, who it mentions, and whether it is a reply or an edit.
     case text(ComposerContent, mentions: MentionsState, mode: ComposerMode)
+    /// A recorded voice message, and whether it is a reply.
+    case voice(VoiceMessage, mode: ComposerMode)
 }
 
 /// Saved content of the composer.

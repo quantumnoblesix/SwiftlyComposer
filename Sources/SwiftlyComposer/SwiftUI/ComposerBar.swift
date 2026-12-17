@@ -123,7 +123,13 @@ public struct ComposerBar: View {
                     suggestions(suggestion)
                 }
                 HStack(alignment: .bottom, spacing: theme.metrics.spacing) {
-                    if attachmentPlacement == .leading {
+                    if viewModel.voiceState != .idle {
+                        Button { viewModel.deleteVoiceRecording() } label: {
+                            CircleIcon(image: theme.icons.deleteRecording, theme: theme, tint: theme.colors.destructive)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(theme.strings.deleteRecording)
+                    } else if attachmentPlacement == .leading {
                         accessoryButton(theme: theme)
                     }
                     field(theme: theme)
@@ -144,7 +150,16 @@ public struct ComposerBar: View {
         }
         .animation(.easeOut(duration: 0.2), value: viewModel.isFormattingToolbarVisible)
         .animation(.easeOut(duration: 0.2), value: viewModel.mode)
+        .animation(.easeOut(duration: 0.15), value: viewModel.voiceState)
         .onAppear { viewModel.onSend = onSend }
+        .alert(
+            theme.strings.recordVoice,
+            isPresented: Binding(get: { viewModel.voiceError != nil }, set: { if !$0 { viewModel.voiceError = nil } })
+        ) {
+            Button(theme.strings.cancel, role: .cancel) {}
+        } message: {
+            Text(viewModel.voiceError == .permissionDenied ? theme.strings.microphoneDenied : "")
+        }
     }
 
     // MARK: - Parts
@@ -219,6 +234,19 @@ public struct ComposerBar: View {
                     accessoryButton(theme: theme)
                 }
             }
+            // The text stays in place (keeping focus and the keyboard) under the voice rows.
+            .opacity(viewModel.voiceState == .idle ? 1 : 0)
+            .allowsHitTesting(viewModel.voiceState == .idle)
+            .overlay(alignment: .bottom) {
+                switch viewModel.voiceState {
+                case .idle:
+                    EmptyView()
+                case .recording:
+                    VoiceRecordingRow(viewModel: viewModel)
+                case .preview(let message):
+                    VoicePreviewRow(viewModel: viewModel, message: message)
+                }
+            }
         }
         .padding(theme.metrics.fieldPadding)
         .composerSurface(theme.surface, in: RoundedRectangle(cornerRadius: theme.metrics.fieldCornerRadius, style: .continuous))
@@ -251,15 +279,35 @@ public struct ComposerBar: View {
     @ViewBuilder
     private func trailingButton(theme: ComposerTheme) -> some View {
         let isEditing = if case .edit = viewModel.mode { true } else { false }
-        let configuration = ComposerSendButton.Configuration(
-            isEnabled: viewModel.canSend || (isEditing && viewModel.isSendingAllowed),
-            isEditing: isEditing,
-            send: { viewModel.send() }
-        )
-        if let customSendButton {
-            customSendButton(configuration)
-        } else {
-            ComposerSendButton(configuration: configuration, theme: theme)
+        switch viewModel.voiceState {
+        case .recording:
+            Button {
+                Task { await viewModel.stopVoiceRecording() }
+            } label: {
+                CircleIcon(image: theme.icons.stopRecording, theme: theme, tint: theme.colors.destructive)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(theme.strings.stopRecording)
+        case .idle where viewModel.hasVoiceRecorder && !viewModel.canSend && !isEditing && !viewModel.isPlainTextMode:
+            Button {
+                Task { await viewModel.startVoiceRecording() }
+            } label: {
+                CircleIcon(image: theme.icons.voice, theme: theme)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(theme.strings.recordVoice)
+        default:
+            let isPreview = if case .preview = viewModel.voiceState { true } else { false }
+            let configuration = ComposerSendButton.Configuration(
+                isEnabled: isPreview || viewModel.canSend || (isEditing && viewModel.isSendingAllowed),
+                isEditing: isEditing,
+                send: { viewModel.send() }
+            )
+            if let customSendButton {
+                customSendButton(configuration)
+            } else {
+                ComposerSendButton(configuration: configuration, theme: theme)
+            }
         }
     }
 }
@@ -281,12 +329,13 @@ public enum ComposerAccessoryPlacement: Hashable, Sendable {
 struct CircleIcon: View {
     let image: Image
     let theme: ComposerTheme
+    var tint: Color?
 
     var body: some View {
         let size = theme.metrics.buttonSize
         image
             .font(.system(size: size * 0.42, weight: .semibold))
-            .foregroundStyle(theme.colors.accent)
+            .foregroundStyle(tint ?? theme.colors.accent)
             .frame(width: size, height: size)
             .composerSurface(theme.surface, in: Circle(), interactive: true)
             .contentShape(Circle())
