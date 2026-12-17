@@ -27,6 +27,9 @@ public struct ComposerModel: Sendable {
     /// The content as plain text.
     public var plainText: String { document.plainText }
 
+    /// The style the next typed text gets, including formats toggled at the cursor.
+    public var typingStyle: TextStyle { insertionStyle(for: selection) }
+
     // MARK: - Content
 
     /// Replaces the whole content and clears the undo history.

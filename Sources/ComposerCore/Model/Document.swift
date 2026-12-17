@@ -52,8 +52,14 @@ public struct Document: Hashable, Sendable {
         return Location(paragraph: last, offset: paragraphs[last].length)
     }
 
+    /// The index of the paragraph that contains `offset`. An offset at the
+    /// end of a paragraph belongs to that paragraph.
+    public func paragraphIndex(containing offset: Int) -> Int {
+        location(of: offset).paragraph
+    }
+
     /// The document offset where the paragraph at `index` starts.
-    func startOffset(ofParagraph index: Int) -> Int {
+    public func startOffset(ofParagraph index: Int) -> Int {
         paragraphs[..<index].reduce(0) { $0 + $1.length + 1 }
     }
 }
