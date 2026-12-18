@@ -1,7 +1,50 @@
 #if canImport(UIKit)
 import SwiftUI
 
+/// Draws a waveform style of your own; see ``VoiceWaveformStyle/init(renderer:)``.
+///
+/// ```swift
+/// struct HeartbeatRenderer: VoiceWaveformRenderer {
+///     func draw(_ waveform: VoiceWaveformRenderContext, in context: inout GraphicsContext) {
+///         for (index, level) in waveform.levels(count: 40).enumerated() { … }
+///     }
+/// }
+///
+/// extension VoiceWaveformStyle {
+///     static let heartbeat = VoiceWaveformStyle(renderer: HeartbeatRenderer())
+/// }
+/// theme.waveform = .heartbeat
+/// ```
+public protocol VoiceWaveformRenderer: Sendable {
+    func draw(_ waveform: VoiceWaveformRenderContext, in context: inout GraphicsContext)
+}
+
+/// What a ``VoiceWaveformRenderer`` draws.
+public struct VoiceWaveformRenderContext {
+    /// Levels between 0 and 1, oldest first.
+    public let allLevels: [Float]
+    /// Playback position between 0 and 1, or `nil` while recording (draw everything as played).
+    public let progress: Double?
+    /// Whether the newest levels belong at the right edge, scrolling older ones out (recording).
+    public let isLive: Bool
+    public let style: VoiceWaveformStyle
+    /// The style's colour, or the theme's waveform colour.
+    public let color: Color
+    public let size: CGSize
+
+    /// `count` levels fitted to the width: the newest ones while live, all of them averaged otherwise.
+    public func levels(count: Int) -> [Float] {
+        isLive ? VoiceWaveformView.scroll(allLevels, to: count) : VoiceWaveformView.resample(allLevels, to: count)
+    }
+
+    /// Whether a point at `x` has been played.
+    public func isPlayed(x: CGFloat) -> Bool {
+        progress.map { x <= size.width * $0 } ?? true
+    }
+}
+
 /// How voice-message waveforms are drawn, set with ``ComposerTheme/waveform``.
+/// Six shapes are built in; add your own with ``init(renderer:)``.
 public struct VoiceWaveformStyle: Sendable {
     public enum Shape: String, CaseIterable, Hashable, Sendable {
         /// Rounded bars centred vertically, like WhatsApp.
@@ -37,6 +80,8 @@ public struct VoiceWaveformStyle: Sendable {
     public var unplayedOpacity: Double
     /// Top-to-bottom colours of ``Shape/spectrum`` (and of bars when set).
     public var gradient: [Color]?
+    /// Draws the waveform instead of ``shape`` when set.
+    public var renderer: (any VoiceWaveformRenderer)?
 
     public init(
         shape: Shape = .bars,
@@ -60,6 +105,12 @@ public struct VoiceWaveformStyle: Sendable {
         self.playedColor = playedColor
         self.unplayedOpacity = unplayedOpacity
         self.gradient = gradient
+    }
+
+    /// A style drawn by your own renderer; the other properties are passed to it.
+    public init(renderer: any VoiceWaveformRenderer, color: Color? = nil, playedColor: Color? = nil, unplayedOpacity: Double = 0.35) {
+        self.init(color: color, playedColor: playedColor, unplayedOpacity: unplayedOpacity)
+        self.renderer = renderer
     }
 
     public static let bars = VoiceWaveformStyle()
@@ -139,6 +190,11 @@ public struct VoiceWaveformView: View {
     // MARK: - Drawing
 
     static func draw(levels: [Float], progress: Double?, style: VoiceWaveformStyle, color: Color, isLive: Bool = false, in context: inout GraphicsContext, size: CGSize) {
+        if let renderer = style.renderer {
+            let waveform = VoiceWaveformRenderContext(allLevels: levels, progress: progress, isLive: isLive, style: style, color: style.color ?? color, size: size)
+            renderer.draw(waveform, in: &context)
+            return
+        }
         let resample: ([Float], Int) -> [Float] = { levels, count in
             isLive ? Self.scroll(levels, to: count) : Self.resample(levels, to: count)
         }

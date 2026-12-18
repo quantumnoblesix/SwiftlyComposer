@@ -23,7 +23,7 @@ All notable changes to this project are documented here. The project follows
 - Hold to record: release to send, slide left to cancel, slide up to the tall lock capsule to continue hands-free.
 - `voiceRecordingAccessory { … }` adds a view at the end of the recording capsule, such as a "view once" toggle.
 - `AudioRecorder` (AAC) behind the `VoiceMessageRecorder` protocol, which gains optional `pause()` / `resume()` (`supportsPausing`). `AudioRecorder` pauses by finishing a segment and joins the segments into one file. Recorders that can't pause offer a stop button instead; maximum duration.
-- Six waveform styles (`bars`, `bottomBars`, `line`, `envelope`, `dots`, `spectrum`) and a custom waveform hook.
+- Six waveform styles (`bars`, `bottomBars`, `line`, `envelope`, `dots`, `spectrum`). Add your own to the set with a `VoiceWaveformRenderer` (`VoiceWaveformStyle(renderer:)`), or replace the waveform view with `voiceWaveform { … }`.
 
 ### Theming
 - `ComposerTheme`: colours, fonts (custom fonts that scale with Dynamic Type), icons, metrics, strings and surface.

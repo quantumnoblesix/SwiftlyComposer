@@ -326,5 +326,24 @@ final class FakeRecorder: VoiceMessageRecorder {
         let duration = try await AVURLAsset(url: output).load(.duration).seconds
         #expect(abs(duration - 1.5) < 0.15, "\(duration)")
     }
+
+    @Test func customRendererDrawsInsteadOfTheShape() {
+        final class Recorder: VoiceWaveformRenderer, @unchecked Sendable {
+            var contexts: [VoiceWaveformRenderContext] = []
+            func draw(_ waveform: VoiceWaveformRenderContext, in context: inout GraphicsContext) {
+                contexts.append(waveform)
+                context.fill(Path(CGRect(origin: .zero, size: waveform.size)), with: .color(waveform.color))
+            }
+        }
+        let recorder = Recorder()
+        let style = VoiceWaveformStyle(renderer: recorder, color: .red)
+        let renderer = ImageRenderer(content: VoiceWaveformView(levels: [0.1, 0.5, 0.9], progress: 0.5, style: style, isLive: false).frame(width: 100, height: 20))
+        _ = renderer.uiImage
+        let waveform = try? #require(recorder.contexts.first)
+        #expect(waveform?.color == .red)
+        #expect(waveform?.levels(count: 3) == [0.1, 0.5, 0.9])
+        #expect(waveform?.isPlayed(x: 40) == true)
+        #expect(waveform?.isPlayed(x: 60) == false)
+    }
 }
 #endif
