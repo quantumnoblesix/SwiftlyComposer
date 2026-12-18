@@ -8,7 +8,7 @@ struct VoiceRecordingRow: View {
     @State private var pulse = false
 
     var body: some View {
-        let theme = viewModel.theme
+        let theme = viewModel.resolvedTheme
         HStack(spacing: 10) {
             Circle()
                 .fill(theme.colors.destructive)
@@ -59,7 +59,7 @@ struct VoicePreviewRow: View {
     var customWaveform: ((VoiceWaveformContext) -> AnyView)?
 
     var body: some View {
-        let theme = viewModel.theme
+        let theme = viewModel.resolvedTheme
         let player = viewModel.voicePlayer
         HStack(spacing: 10) {
             Button {
@@ -67,7 +67,7 @@ struct VoicePreviewRow: View {
             } label: {
                 (player.isPlaying ? theme.icons.pause : theme.icons.play)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(theme.colors.accent)
+                    .foregroundStyle(theme.accentStyle)
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
             }

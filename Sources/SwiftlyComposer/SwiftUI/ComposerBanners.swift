@@ -16,7 +16,7 @@ public struct ComposerReplyBanner: View {
     public var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Capsule()
-                .fill(theme.colors.accent)
+                .fill(theme.accentStyle)
                 .frame(width: 3)
             VStack(alignment: .leading, spacing: 2) {
                 Text(String(format: reply.isThreaded ? theme.strings.replyingInThread : theme.strings.replyingTo, reply.senderName))

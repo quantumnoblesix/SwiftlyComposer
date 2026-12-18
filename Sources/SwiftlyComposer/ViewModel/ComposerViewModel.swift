@@ -47,10 +47,24 @@ public final class ComposerViewModel {
         }
     }
 
-    /// The look of the text inside the field; the same as `theme.text`.
+    /// The look of the text inside the field: `theme.text`, with the app's
+    /// font if the theme doesn't choose one.
     public var style: ComposerStyle {
-        get { theme.text }
+        get { theme.text.resolved(environmentFont: environmentFont) }
         set { theme.text = newValue }
+    }
+
+    /// The theme as drawn, with the app's font in place of fonts the theme doesn't choose.
+    var resolvedTheme: ComposerTheme {
+        theme.resolved(environmentFont: environmentFont)
+    }
+
+    /// The font the app set with SwiftUI's `font(_:)` around the composer (iOS 26 and later).
+    var environmentFont: UIFont? {
+        didSet {
+            guard environmentFont != oldValue, !theme.text.isFontCustomised else { return }
+            sync.rerender()
+        }
     }
 
     public var mentionRenderer: any MentionRenderer {
@@ -146,7 +160,7 @@ public final class ComposerViewModel {
     var contentHeight: CGFloat = 0
 
     public init(
-        theme: ComposerTheme = .standard,
+        theme: ComposerTheme = .default,
         mentionRenderer: any MentionRenderer = PillMentionRenderer(),
         minHeight: CGFloat = 22,
         maxCompressedHeight: CGFloat = 200,
