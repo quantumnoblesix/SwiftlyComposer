@@ -188,6 +188,9 @@ public struct ComposerTheme {
         /// The send button while editing a message.
         public var confirmEdit: Image
         public var attach: Image
+        public var photoLibrary: Image
+        public var camera: Image
+        public var files: Image
         public var formatting: Image
         public var voice: Image
         public var stopRecording: Image
@@ -206,6 +209,9 @@ public struct ComposerTheme {
             send: Image = Image(systemName: "arrow.up"),
             confirmEdit: Image = Image(systemName: "checkmark"),
             attach: Image = Image(systemName: "plus"),
+            photoLibrary: Image = Image(systemName: "photo.on.rectangle"),
+            camera: Image = Image(systemName: "camera"),
+            files: Image = Image(systemName: "folder"),
             formatting: Image = Image(systemName: "textformat"),
             voice: Image = Image(systemName: "mic.fill"),
             stopRecording: Image = Image(systemName: "stop.fill"),
@@ -221,6 +227,9 @@ public struct ComposerTheme {
             self.send = send
             self.confirmEdit = confirmEdit
             self.attach = attach
+            self.photoLibrary = photoLibrary
+            self.camera = camera
+            self.files = files
             self.formatting = formatting
             self.voice = voice
             self.stopRecording = stopRecording
@@ -268,6 +277,9 @@ public struct ComposerStrings {
     public var send = "Send"
     public var confirmEdit = "Save"
     public var attach = "Add attachment"
+    public var photoLibrary = "Photos"
+    public var camera = "Camera"
+    public var files = "Files"
     public var formatting = "Text formatting"
     public var recordVoice = "Record voice message"
     public var stopRecording = "Stop recording"

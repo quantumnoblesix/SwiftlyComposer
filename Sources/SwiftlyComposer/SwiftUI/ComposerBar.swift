@@ -1,17 +1,16 @@
 #if canImport(UIKit)
+import PhotosUI
 import SwiftUI
 
 /// A complete message bar: the composer in a field with reply and edit
-/// banners, an attachment menu, the send button, the formatting toolbar and
+/// banners, the "+" menu, the send button, the formatting toolbar and
 /// suggestions.
 ///
 /// ```swift
 /// ComposerBar(viewModel: composer, placeholder: "Message") { message in
 ///     send(message)
 /// }
-/// .attachmentMenu {
-///     Button("Photo Library", systemImage: "photo") { showPhotos = true }
-/// }
+/// .onAttachments { attachments in upload(attachments) }
 /// .suggestions { suggestion in
 ///     ComposerSuggestionList(items: members(matching: suggestion.text), theme: composer.theme) { item in
 ///         composer.insertMention(mention(for: item), replacing: suggestion)
@@ -26,6 +25,10 @@ public struct ComposerBar: View {
     private let onSend: (ComposerMessage) -> Void
 
     private var attachmentMenu: (() -> AnyView)?
+    private var leadingButtonKind: ComposerLeadingButton = .menu
+    private var customLeadingButton: (() -> AnyView)?
+    private var attachmentActions = ComposerAttachmentAction.defaults
+    private var onAttachments: (([ComposerAttachment]) -> Void)?
     private var attachmentPlacement: ComposerAccessoryPlacement = .leading
     private var attachmentLabel: ((ComposerAccessoryPlacement) -> AnyView)?
     private var suggestions: ((SuggestionPattern) -> AnyView)?
@@ -33,6 +36,11 @@ public struct ComposerBar: View {
     private var customSendButton: ((ComposerSendButton.Configuration) -> AnyView)?
     private var showsFormattingToggle = true
     private var customWaveform: ((VoiceWaveformContext) -> AnyView)?
+
+    @State private var isPhotoPickerPresented = false
+    @State private var photoSelection: [PhotosPickerItem] = []
+    @State private var isFileImporterPresented = false
+    @State private var isCameraPresented = false
 
     /// - Parameters:
     ///   - viewModel: The composer's state and commands.
@@ -56,7 +64,38 @@ public struct ComposerBar: View {
 
     // MARK: - Customisation
 
-    /// Items of the "+" menu, e.g. photo library, camera, file, location, poll.
+    /// What the "+" button is: the menu (the default) or nothing.
+    public func leadingButton(_ kind: ComposerLeadingButton) -> ComposerBar {
+        var bar = self
+        bar.leadingButtonKind = kind
+        bar.customLeadingButton = nil
+        return bar
+    }
+
+    /// Replaces the "+" button with your own view, placed as ``attachmentButton(placement:)`` says.
+    public func leadingButton<Content: View>(@ViewBuilder _ content: @escaping () -> Content) -> ComposerBar {
+        var bar = self
+        bar.customLeadingButton = { AnyView(content()) }
+        return bar
+    }
+
+    /// The actions of the "+" menu, in order; ``ComposerAttachmentAction/defaults`` unless set.
+    /// Remove, reorder or rename the built-in actions and add your own.
+    public func attachmentActions(_ actions: [ComposerAttachmentAction]) -> ComposerBar {
+        var bar = self
+        bar.attachmentActions = actions
+        return bar
+    }
+
+    /// Receives photos, videos and files picked with the built-in actions,
+    /// which are shown only once this is set.
+    public func onAttachments(_ handler: @escaping ([ComposerAttachment]) -> Void) -> ComposerBar {
+        var bar = self
+        bar.onAttachments = handler
+        return bar
+    }
+
+    /// Extra items of the "+" menu, after its actions; any SwiftUI menu content.
     public func attachmentMenu<Content: View>(@ViewBuilder _ content: @escaping () -> Content) -> ComposerBar {
         var bar = self
         bar.attachmentMenu = { AnyView(content()) }
@@ -70,7 +109,7 @@ public struct ComposerBar: View {
     ///     Image(systemName: "paperclip")
     /// }
     /// ```
-    /// The same placement is used by the "Text formatting" button when there is no attachment menu.
+    /// The same placement is used by the "Text formatting" button when it's the only action.
     public func attachmentButton(placement: ComposerAccessoryPlacement) -> ComposerBar {
         var bar = self
         bar.attachmentPlacement = placement
@@ -162,6 +201,29 @@ public struct ComposerBar: View {
         .animation(.spring(response: 0.32, dampingFraction: 0.62), value: trailingKind)
         .animation(.easeOut(duration: 0.15), value: viewModel.voiceState)
         .onAppear { viewModel.onSend = onSend }
+        .photosPicker(isPresented: $isPhotoPickerPresented, selection: $photoSelection, maxSelectionCount: 10, matching: .any(of: [.images, .videos]))
+        .onChange(of: photoSelection) {
+            let items = photoSelection
+            guard !items.isEmpty else { return }
+            photoSelection = []
+            Task {
+                let attachments = await AttachmentLoader.load(items)
+                if !attachments.isEmpty { onAttachments?(attachments) }
+            }
+        }
+        .fileImporter(isPresented: $isFileImporterPresented, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result {
+                let attachments = AttachmentLoader.load(urls)
+                if !attachments.isEmpty { onAttachments?(attachments) }
+            }
+        }
+        .fullScreenCover(isPresented: $isCameraPresented) {
+            CameraPicker { attachment in
+                isCameraPresented = false
+                if let attachment { onAttachments?([attachment]) }
+            }
+            .ignoresSafeArea()
+        }
         .alert(
             theme.strings.recordVoice,
             isPresented: Binding(get: { viewModel.voiceError != nil }, set: { if !$0 { viewModel.voiceError = nil } })
@@ -182,21 +244,59 @@ public struct ComposerBar: View {
         viewModel.isFormattingToolbarVisible.toggle()
     }
 
-    /// The "+" menu, or the formatting toggle when there is no menu.
+    /// The actions the "+" menu can offer right now.
+    var visibleActions: [ComposerAttachmentAction] {
+        attachmentActions.filter { action in
+            switch action.kind {
+            case .photoLibrary, .files: onAttachments != nil
+            case .camera: onAttachments != nil && CameraPicker.isAvailable
+            case .textFormatting: showsToggle
+            case .custom: true
+            }
+        }
+    }
+
+    private func perform(_ action: ComposerAttachmentAction) {
+        switch action.kind {
+        case .photoLibrary: isPhotoPickerPresented = true
+        case .camera: isCameraPresented = true
+        case .files: isFileImporterPresented = true
+        case .textFormatting: toggleFormatting()
+        case .custom(let run): run()
+        }
+    }
+
+    /// The "+" menu, the formatting toggle when that's the only action, or the app's own button.
     @ViewBuilder
     private func accessoryButton(theme: ComposerTheme) -> some View {
-        if let attachmentMenu {
+        let actions = visibleActions
+        if let customLeadingButton {
+            customLeadingButton()
+        } else if leadingButtonKind == .hidden {
+            EmptyView()
+        } else if attachmentMenu != nil || actions.contains(where: { if case .textFormatting = $0.kind { false } else { true } }) {
             Menu {
-                attachmentMenu()
-                if showsToggle {
-                    Divider()
-                    Button(theme.strings.formatting, systemImage: "textformat", action: toggleFormatting)
+                ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
+                    if case .textFormatting = action.kind, index > 0 {
+                        Divider()
+                    }
+                    Button(role: action.role) { perform(action) } label: {
+                        if let image = action.resolvedImage(theme.icons) {
+                            Label { Text(action.resolvedTitle(theme.strings)) } icon: { image }
+                        } else {
+                            Text(action.resolvedTitle(theme.strings))
+                        }
+                    }
+                }
+                if let attachmentMenu {
+                    attachmentMenu()
                 }
             } label: {
                 accessoryLabel(theme.icons.attach, theme: theme)
             }
+            .menuOrder(.fixed)
             .accessibilityLabel(theme.strings.attach)
-        } else if showsToggle {
+        } else if !actions.isEmpty {
             Button(action: toggleFormatting) {
                 accessoryLabel(theme.icons.formatting, theme: theme)
             }
