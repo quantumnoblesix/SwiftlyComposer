@@ -33,7 +33,12 @@ All notable changes to this project are documented here. The project follows
 - The composer follows the app by default: buttons use the SwiftUI `tint(_:)` (the accent colour unless changed; `colors.accent` is now optional), and on iOS 26 and later the text and chrome use the font set with `font(_:)` unless the theme chooses one.
 - `ComposerTheme.default`: set once at launch to style every composer created without a theme.
 
+### Example app
+- Built-in Photos / Camera / Files plus Location and Poll in the "+" menu, a sticker button in the field, a camera button beside it, suggestions from a data provider, a "view once" toggle in the recording capsule, a typing indicator above the bar, and a simulated microphone that pauses.
+- UI tests for hands-free recording with pause and resume, the camera button hiding while typing, and the sticker button.
+
 ### Fixes
+- During hands-free recording the field row is replaced rather than hidden underneath, so neither touches nor VoiceOver reach the hidden text view.
 - Glass is drawn behind the field: wrapping the text view in `glassEffect` made SwiftUI re-host it while focused and hang.
 
 ## 0.1.0 — 2026-12-17

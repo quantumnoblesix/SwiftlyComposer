@@ -50,6 +50,12 @@ var body: some View {
 - ``ComposerSuggestionList``
 - ``ComposerSuggestionItem``
 - ``ComposerAccessoryPlacement``
+- ``ComposerAccessoryVisibility``
+- ``ComposerFieldButton``
+- ``ComposerCircleButton``
+- ``ComposerLeadingButton``
+- ``ComposerAttachmentAction``
+- ``ComposerAttachment``
 
 ### Voice messages
 
@@ -59,8 +65,11 @@ var body: some View {
 - ``VoiceRecordingGesture``
 - ``VoiceRecordingState``
 - ``VoiceRecordingError``
+- ``VoiceRecordButtonState``
 - ``VoiceWaveformView``
 - ``VoiceWaveformStyle``
+- ``VoiceWaveformRenderer``
+- ``VoiceWaveformRenderContext``
 - ``VoiceWaveformContext``
 
 ### Appearance

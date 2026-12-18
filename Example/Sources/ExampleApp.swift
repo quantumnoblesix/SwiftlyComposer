@@ -26,26 +26,52 @@ struct ContentView: View {
     @State private var holdToRecord = false
     @State private var simulatedMicrophone = true
     @State private var waveformShape = VoiceWaveformStyle.Shape.bars
+    @State private var showsTypingIndicator = false
+    @State private var viewOnce = false
 
     var body: some View {
         NavigationStack {
             MessageList(messages: messages, composer: composer)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     ComposerBar(viewModel: composer, placeholder: "Message", onSend: receive)
-                        .attachmentMenu {
-                            Button("Photo Library", systemImage: "photo.on.rectangle") {}
-                            Button("Camera", systemImage: "camera") {}
-                            Button("File", systemImage: "doc") {}
-                            Button("Location", systemImage: "location") {}
-                            Button("Poll", systemImage: "chart.bar.xaxis") {}
-                        }
+                        .attachmentActions([
+                            .photoLibrary,
+                            .camera,
+                            .files,
+                            .custom(id: "location", title: "Location", image: Image(systemName: "location")) { note("📍 Location") },
+                            .custom(id: "poll", title: "Poll", image: Image(systemName: "chart.bar.xaxis")) { note("📊 Poll") },
+                            .textFormatting,
+                        ])
+                        .onAttachments(receive)
                         .attachmentButton(placement: attachmentPlacement.placement)
-                        .suggestions { suggestion in
-                            ComposerSuggestionList(
-                                items: SampleData.items(for: suggestion),
-                                theme: composer.theme
-                            ) { item in
-                                SampleData.select(item, for: suggestion, in: composer)
+                        .fieldAccessory(.trailing) {
+                            ComposerFieldButton(Image(systemName: "face.smiling"), label: "Stickers") {
+                                composer.textView.insertText("😄")
+                            }
+                        }
+                        .trailingAccessory {
+                            ComposerCircleButton(Image(systemName: "camera"), label: "Camera") { note("📷 Camera") }
+                        }
+                        .suggestionProvider { suggestion in
+                            await SampleData.suggestions(for: suggestion)
+                        }
+                        .voiceRecordingAccessory {
+                            Button { viewOnce.toggle() } label: {
+                                Image(systemName: viewOnce ? "1.circle.fill" : "1.circle")
+                                    .font(.system(size: 22))
+                                    .foregroundStyle(viewOnce ? Color.accentColor : .secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("View once")
+                            .accessibilityAddTraits(viewOnce ? .isSelected : [])
+                        }
+                        .topAccessory {
+                            if showsTypingIndicator {
+                                Text("Alice is typing…")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 6)
                             }
                         }
                 }
@@ -73,6 +99,7 @@ struct ContentView: View {
                                     ForEach(VoiceWaveformStyle.Shape.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                                 }
                             }
+                            Toggle("Typing indicator", isOn: $showsTypingIndicator)
                             Button("Load sample") { composer.setContent(markdown: Self.sample) }
                         }
                     }
@@ -93,6 +120,15 @@ struct ContentView: View {
         }
     }
 
+    private func note(_ text: String) {
+        messages.append(SentMessage(content: ComposerContent(markdown: text, html: text)))
+    }
+
+    private func receive(_ attachments: [ComposerAttachment]) {
+        let names = attachments.map(\.fileURL.lastPathComponent).joined(separator: ", ")
+        note("📎 \(attachments.count) attachment\(attachments.count == 1 ? "" : "s"): \(names)")
+    }
+
     private func receive(_ message: ComposerMessage) {
         switch message {
         case .text(let content, _, let mode):
@@ -109,7 +145,7 @@ struct ContentView: View {
             }
         case .voice(let voice, _):
             let duration = Duration.seconds(voice.duration).formatted(.time(pattern: .minuteSecond))
-            let text = "🎤 Voice message, \(duration)"
+            let text = "🎤 Voice message, \(duration)" + (viewOnce ? " (view once)" : "")
             messages.append(SentMessage(content: ComposerContent(markdown: text, html: text), note: voice.fileURL.lastPathComponent))
         }
     }

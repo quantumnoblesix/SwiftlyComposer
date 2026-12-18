@@ -69,7 +69,7 @@ public struct ComposerStyle {
     public private(set) var isFontCustomised: Bool
     private var isCodeFontCustomised: Bool
 
-    /// - Parameter font: The text's font; `nil` follows the app's SwiftUI font, or the system body font.
+    /// Leave `font` `nil` to follow the app's SwiftUI font, or the system body font.
     public init(
         font: UIFont? = nil,
         textColor: UIColor = .label,

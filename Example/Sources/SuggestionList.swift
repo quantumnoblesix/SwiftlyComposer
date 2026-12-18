@@ -19,54 +19,25 @@ enum SampleData {
 }
 
 extension SampleData {
-    /// Suggestion rows for what is being typed.
-    static func items(for suggestion: SuggestionPattern) -> [ComposerSuggestionItem] {
+    /// Suggestion rows for what is being typed; the bar completes the chosen one.
+    static func suggestions(for suggestion: SuggestionPattern) async -> [ComposerSuggestionItem] {
         let query = suggestion.text.lowercased()
         func matches(_ text: String) -> Bool { query.isEmpty || text.lowercased().contains(query) }
         switch suggestion.key {
         case .at:
-            var items = users.filter { matches($0.name) }.map {
-                ComposerSuggestionItem(id: $0.id, title: $0.name, subtitle: $0.id)
-            }
+            var items = users.filter { matches($0.name) }.map { ComposerSuggestionItem.user(id: $0.id, displayName: $0.name) }
             if matches("room") || matches("everyone") {
-                items.insert(ComposerSuggestionItem(id: "@room", title: "Everyone", subtitle: "@room", image: Image(systemName: "person.3.fill")), at: 0)
+                items.insert(.atRoom(), at: 0)
             }
             return items
         case .hash:
-            return rooms.filter { matches($0.name) || matches($0.alias) }.map {
-                ComposerSuggestionItem(id: $0.alias, title: $0.name, subtitle: $0.alias)
-            }
+            return rooms.filter { matches($0.name) || matches($0.alias) }.map { ComposerSuggestionItem.room(id: $0.alias, name: $0.name) }
         case .slash:
-            return commands.filter(matches).map {
-                ComposerSuggestionItem(id: $0, title: "/\($0)", subtitle: "Command", image: Image(systemName: "command"))
-            }
+            return commands.filter(matches).map { ComposerSuggestionItem.command($0, description: "Command") }
         case .colon:
-            return emoji.filter { matches($0.name) }.map {
-                ComposerSuggestionItem(id: $0.name, title: "\($0.value) :\($0.name):")
-            }
+            return emoji.filter { matches($0.name) }.map { ComposerSuggestionItem.emoji($0.value, shortcode: $0.name) }
         case .custom:
             return []
-        }
-    }
-
-    /// Completes a suggestion with the chosen row.
-    @MainActor
-    static func select(_ item: ComposerSuggestionItem, for suggestion: SuggestionPattern, in composer: ComposerViewModel) {
-        switch suggestion.key {
-        case .at where item.id == "@room":
-            composer.insertAtRoomMention(replacing: suggestion)
-        case .at:
-            composer.insertMention(Mention(kind: .user, url: "https://matrix.to/#/\(item.id)", displayText: item.title), replacing: suggestion)
-        case .hash:
-            composer.insertMention(Mention(kind: .room, url: "https://matrix.to/#/\(item.id)", displayText: item.id), replacing: suggestion)
-        case .slash:
-            composer.setCommand(item.id)
-        case .colon:
-            if let emoji = emoji.first(where: { $0.name == item.id }) {
-                composer.replaceText(of: suggestion, with: emoji.value)
-            }
-        case .custom:
-            break
         }
     }
 }

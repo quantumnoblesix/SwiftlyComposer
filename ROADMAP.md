@@ -95,6 +95,12 @@ Goal: everything a production chat app needs around the editor — attachments, 
 - [x] Voice messages: tap to record, live waveform and timer, preview with playback and scrubbing, cancel; built-in AVFoundation recorder behind `VoiceMessageRecorder` so apps can plug in Ogg/Opus
 - [x] Hold to record (slide to cancel, slide up to lock), animated microphone/send morph, six waveform styles and a custom waveform hook
 - [x] Example app on `ComposerBar` with a simulated microphone, UI tests, snapshots, docs
+- [x] Follow the app's tint and SwiftUI font (iOS 26+), app-wide `ComposerTheme.default`
+- [x] "+" button: default, hidden or replaced; built-in Photos / Camera / Files / Text formatting actions, renamable, reorderable, plus custom actions
+- [x] Accessory buttons inside the field and beside the send button, always or while empty
+- [x] Replaceable microphone look (`recordButton`) alongside the replaceable send button
+- [x] WhatsApp-style recording: hands-free capsule with delete / pause / send, pause to listen and resume into the same message, tall lock capsule, recording-capsule accessory, custom waveform renderers
+- [x] Suggestion provider (the bar shows the list and completes mentions, @room, commands, emoji) and a top accessory view
 
 ## Next
 - [ ] Run CI on GitHub and fix what it finds (the Linux job hasn't run yet)
