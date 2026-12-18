@@ -1,19 +1,64 @@
 #if canImport(UIKit)
 import SwiftUI
 
-/// A row of ``ComposerSuggestionList``: a user, room, command or emoji.
+/// A row of ``ComposerSuggestionList``: a user, room, command or emoji, and
+/// what choosing it puts in the composer.
 public struct ComposerSuggestionItem: Identifiable {
+    /// What choosing a suggestion does to the typed `@ali`, `#ra`, `/sh` or `:smi`.
+    public enum Completion {
+        /// Replaces it with a mention pill.
+        case mention(Mention)
+        /// Replaces it with an `@room` mention.
+        case atRoom
+        /// Replaces it with text, e.g. an emoji.
+        case text(String)
+        /// Turns the message into the slash command `name`.
+        case command(String)
+        /// Runs your code.
+        case custom(@MainActor (ComposerViewModel, SuggestionPattern) -> Void)
+    }
+
     public var id: String
     public var title: String
     public var subtitle: String?
     /// An avatar or icon; initials on an accent circle when `nil`.
     public var image: Image?
+    /// What choosing the row does, when the bar completes it (see ``ComposerBar/suggestionProvider(_:)``).
+    public var completion: Completion?
 
-    public init(id: String, title: String, subtitle: String? = nil, image: Image? = nil) {
+    public init(id: String, title: String, subtitle: String? = nil, image: Image? = nil, completion: Completion? = nil) {
         self.id = id
         self.title = title
         self.subtitle = subtitle
         self.image = image
+        self.completion = completion
+    }
+
+    /// A user, mentioned with a `matrix.to` permalink.
+    public static func user(id: String, displayName: String, avatar: Image? = nil) -> Self {
+        Self(id: id, title: displayName, subtitle: id, image: avatar,
+             completion: .mention(Mention(kind: .user, url: "https://matrix.to/#/\(id)", displayText: displayName)))
+    }
+
+    /// A room, mentioned with a `matrix.to` permalink of its alias or ID.
+    public static func room(id: String, name: String, avatar: Image? = nil) -> Self {
+        Self(id: id, title: name, subtitle: id, image: avatar,
+             completion: .mention(Mention(kind: .room, url: "https://matrix.to/#/\(id)", displayText: id)))
+    }
+
+    /// `@room`, notifying everyone in the room.
+    public static func atRoom(title: String = "Everyone", image: Image? = Image(systemName: "person.3.fill")) -> Self {
+        Self(id: "@room", title: title, subtitle: "@room", image: image, completion: .atRoom)
+    }
+
+    /// A slash command.
+    public static func command(_ name: String, description: String? = nil, image: Image? = Image(systemName: "command")) -> Self {
+        Self(id: "/" + name, title: "/" + name, subtitle: description, image: image, completion: .command(name))
+    }
+
+    /// An emoji, inserted in place of its typed shortcode.
+    public static func emoji(_ emoji: String, shortcode: String) -> Self {
+        Self(id: ":" + shortcode, title: "\(emoji) :\(shortcode):", completion: .text(emoji))
     }
 }
 

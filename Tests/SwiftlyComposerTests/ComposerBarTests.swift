@@ -207,5 +207,59 @@ import UIKit
         host.view.layoutIfNeeded()
         #expect(host.sizeThatFits(in: CGSize(width: 390, height: 1000)).height > 30)
     }
+
+    // MARK: Suggestions and top accessory
+
+    private func typeSuggestion(_ text: String, in composer: ComposerViewModel) throws -> SuggestionPattern {
+        composer.textView.insertText(text)
+        return try #require(composer.suggestion)
+    }
+
+    @Test func completionsFillTheComposer() throws {
+        let composer = makeComposer()
+        composer.complete(try typeSuggestion("hi @al", in: composer), with: ComposerSuggestionItem.user(id: "@alice:example.org", displayName: "Alice").completion!)
+        #expect(composer.mentionsState.userIDs.contains("@alice:example.org"))
+        #expect(composer.suggestion == nil)
+
+        composer.complete(try typeSuggestion("@ro", in: composer), with: ComposerSuggestionItem.atRoom().completion!)
+        #expect(composer.mentionsState.hasAtRoomMention)
+
+        composer.complete(try typeSuggestion(":smi", in: composer), with: ComposerSuggestionItem.emoji("😄", shortcode: "smile").completion!)
+        #expect(composer.model.plainText.contains("😄"))
+        #expect(!composer.model.plainText.contains(":smi"))
+
+        var ran: SuggestionPattern?
+        let pattern = try typeSuggestion(" #ra", in: composer)
+        composer.complete(pattern, with: .custom { _, suggestion in ran = suggestion })
+        #expect(ran == pattern)
+    }
+
+    @Test func commandCompletion() throws {
+        let composer = makeComposer()
+        composer.complete(try typeSuggestion("/sh", in: composer), with: ComposerSuggestionItem.command("shrug").completion!)
+        #expect(composer.model.plainText.hasPrefix("/shrug"))
+    }
+
+    @Test func suggestionProviderAndTopAccessoryRender() async throws {
+        let composer = makeComposer()
+        var queries: [String] = []
+        let bar = ComposerBar(viewModel: composer) { _ in }
+            .suggestionProvider { suggestion in
+                queries.append(suggestion.text)
+                return [.user(id: "@alice:example.org", displayName: "Alice")]
+            }
+            .topAccessory { Text("Typing…") }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 400))
+        window.rootViewController = UIHostingController(rootView: bar)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+        composer.textView.insertText("@al")
+        for _ in 0..<40 where queries.isEmpty {
+            try await Task.sleep(for: .milliseconds(25))
+            window.layoutIfNeeded()
+        }
+        #expect(queries.last == "al")
+    }
 }
 #endif

@@ -32,6 +32,8 @@ public struct ComposerBar: View {
     private var attachmentPlacement: ComposerAccessoryPlacement = .leading
     private var attachmentLabel: ((ComposerAccessoryPlacement) -> AnyView)?
     private var suggestions: ((SuggestionPattern) -> AnyView)?
+    private var suggestionProvider: ((SuggestionPattern) async -> [ComposerSuggestionItem])?
+    private var topAccessory: (() -> AnyView)?
     private var header: ((ComposerMode) -> AnyView)?
     private var customSendButton: ((ComposerSendButton.Configuration) -> AnyView)?
     private var customRecordButton: ((VoiceRecordButtonState) -> AnyView)?
@@ -46,6 +48,7 @@ public struct ComposerBar: View {
         let content: () -> AnyView
     }
 
+    @State private var suggestionItems: [ComposerSuggestionItem] = []
     @State private var isPhotoPickerPresented = false
     @State private var photoSelection: [PhotosPickerItem] = []
     @State private var isFileImporterPresented = false
@@ -136,7 +139,36 @@ public struct ComposerBar: View {
         return bar
     }
 
-    /// What to show above the bar while a suggestion is typed, typically a ``ComposerSuggestionList``.
+    /// Supplies the rows for what is being typed (`@ali`, `#ra`, `/sh`, `:smi`); the
+    /// bar shows them in a ``ComposerSuggestionList`` above the field and completes
+    /// the chosen row (a mention pill, `@room`, a command or text).
+    ///
+    /// ```swift
+    /// .suggestionProvider { suggestion in
+    ///     switch suggestion.key {
+    ///     case .at: await room.members(matching: suggestion.text).map { .user(id: $0.id, displayName: $0.name) }
+    ///     case .slash: commands.filter { $0.hasPrefix(suggestion.text) }.map { .command($0) }
+    ///     default: []
+    ///     }
+    /// }
+    /// ```
+    /// The provider runs again on every keystroke; earlier runs are cancelled.
+    public func suggestionProvider(_ provider: @escaping (SuggestionPattern) async -> [ComposerSuggestionItem]) -> ComposerBar {
+        var bar = self
+        bar.suggestionProvider = provider
+        return bar
+    }
+
+    /// A view of your own above the bar, such as a reply preview with media, a
+    /// link preview or a typing indicator. Show and hide its content as needed.
+    public func topAccessory<Content: View>(@ViewBuilder _ content: @escaping () -> Content) -> ComposerBar {
+        var bar = self
+        bar.topAccessory = { AnyView(content()) }
+        return bar
+    }
+
+    /// A fully custom view above the bar while a suggestion is typed, instead of
+    /// ``suggestionProvider(_:)``; typically a ``ComposerSuggestionList``.
     public func suggestions<Content: View>(@ViewBuilder _ content: @escaping (SuggestionPattern) -> Content) -> ComposerBar {
         var bar = self
         bar.suggestions = { AnyView(content($0)) }
@@ -232,6 +264,16 @@ public struct ComposerBar: View {
         VStack(spacing: theme.metrics.spacing) {
                 if let suggestion = viewModel.suggestion, let suggestions {
                     suggestions(suggestion)
+                } else if let suggestion = viewModel.suggestion, suggestionProvider != nil, !suggestionItems.isEmpty {
+                    ComposerSuggestionList(items: suggestionItems, theme: theme) { item in
+                        if let completion = item.completion {
+                            viewModel.complete(suggestion, with: completion)
+                        }
+                    }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                if let topAccessory {
+                    topAccessory()
                 }
                 let isHandsFree = viewModel.isVoiceRecordingHandsFree
                 ZStack(alignment: .bottom) {
@@ -281,6 +323,14 @@ public struct ComposerBar: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: viewModel.isEmpty)
         .environment(\.composerTheme, theme)
         .onAppear { viewModel.onSend = onSend }
+        .task(id: viewModel.suggestion) {
+            guard let suggestionProvider, let suggestion = viewModel.suggestion else {
+                suggestionItems = []
+                return
+            }
+            let items = await suggestionProvider(suggestion)
+            if !Task.isCancelled { suggestionItems = items }
+        }
         .photosPicker(isPresented: $isPhotoPickerPresented, selection: $photoSelection, maxSelectionCount: 10, matching: .any(of: [.images, .videos]))
         .onChange(of: photoSelection) {
             let items = photoSelection

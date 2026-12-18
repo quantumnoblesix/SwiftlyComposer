@@ -248,6 +248,17 @@ public final class ComposerViewModel {
         sync.perform { $0.replaceText(of: suggestion, with: text, appendSpace: appendSpace) }
     }
 
+    /// Completes a typed suggestion, e.g. with a row chosen from a suggestion list.
+    public func complete(_ suggestion: SuggestionPattern, with completion: ComposerSuggestionItem.Completion) {
+        switch completion {
+        case .mention(let mention): insertMention(mention, replacing: suggestion)
+        case .atRoom: insertAtRoomMention(replacing: suggestion)
+        case .text(let text): replaceText(of: suggestion, with: text)
+        case .command(let name): setCommand(name)
+        case .custom(let run): run(self, suggestion)
+        }
+    }
+
     public func setCommand(_ name: String) {
         sync.perform { $0.setCommand(name) }
     }
