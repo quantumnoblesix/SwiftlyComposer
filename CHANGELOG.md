@@ -10,7 +10,7 @@ All notable changes to this project are documented here. The project follows
 - "+" button placed left of the field or inside it, with a custom label; `leadingButton(.hidden)` removes it and `leadingButton { … }` replaces it with your own view.
 - "+" menu of `ComposerAttachmentAction`s: built-in Photos (system picker, no permission), Camera (shown when the app has a camera usage description) and Files actions that deliver `ComposerAttachment`s to `onAttachments(_:)`, plus Text formatting. Reorder, rename or remove them with `attachmentActions(_:)` and add your own with `.custom`; `attachmentMenu { … }` adds any extra menu items.
 - `fieldAccessory(_:visibility:_:)` puts buttons inside the field (like a sticker button) and `trailingAccessory(visibility:_:)` puts buttons before the send button (like a camera button), shown always or only while the field is empty; `ComposerFieldButton` and `ComposerCircleButton` match the bar's look, and `EnvironmentValues.composerTheme` gives custom views the bar's theme.
-- Custom send button through `sendButton(_:)`; the microphone and send buttons morph with a spring animation.
+- Custom send button through `sendButton(_:)` and custom microphone through `recordButton(_:)` (the bar keeps the tap and hold gestures; the view gets `VoiceRecordButtonState`); the microphone and send buttons morph with a spring animation.
 - Reply and edit modes (`startReply`, `startEditing`, `cancelMode`, Escape); unchanged edits aren't sent.
 - `returnKeyBehavior` (`.newline` / `.send`), character limit, drafts (`draft`, `restore`).
 
