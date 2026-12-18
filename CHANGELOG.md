@@ -7,7 +7,8 @@ All notable changes to this project are documented here. The project follows
 
 ### Composer bar
 - `ComposerBar`: a complete message bar with a Liquid Glass field (material fallback before iOS 26), reply and edit banners, suggestion list, character-limit counter, formatting toolbar and send button.
-- "+" attachment menu with app-provided items, placed left of the field or inside it, with a custom label.
+- "+" button placed left of the field or inside it, with a custom label; `leadingButton(.hidden)` removes it and `leadingButton { … }` replaces it with your own view.
+- "+" menu of `ComposerAttachmentAction`s: built-in Photos (system picker, no permission), Camera (shown when the app has a camera usage description) and Files actions that deliver `ComposerAttachment`s to `onAttachments(_:)`, plus Text formatting. Reorder, rename or remove them with `attachmentActions(_:)` and add your own with `.custom`; `attachmentMenu { … }` adds any extra menu items.
 - Custom send button through `sendButton(_:)`; the microphone and send buttons morph with a spring animation.
 - Reply and edit modes (`startReply`, `startEditing`, `cancelMode`, Escape); unchanged edits aren't sent.
 - `returnKeyBehavior` (`.newline` / `.send`), character limit, drafts (`draft`, `restore`).
