@@ -51,6 +51,25 @@ public enum VoiceRecordingGesture: Sendable {
     case hold
 }
 
+/// What a custom microphone button shows; see ``ComposerBar/recordButton(_:)``.
+public struct VoiceRecordButtonState: Hashable, Sendable {
+    /// Whether the finger is holding the button to record.
+    public var isHolding: Bool
+    /// The input level between 0 and 1 while recording.
+    public var level: Float
+    /// While holding: how far the finger moved towards locking (0–1).
+    public var lockProgress: Double
+    /// While holding: how far the finger moved towards cancelling (0–1).
+    public var cancelProgress: Double
+
+    public init(isHolding: Bool = false, level: Float = 0, lockProgress: Double = 0, cancelProgress: Double = 0) {
+        self.isHolding = isHolding
+        self.level = level
+        self.lockProgress = lockProgress
+        self.cancelProgress = cancelProgress
+    }
+}
+
 /// Where the composer is in recording a voice message.
 public enum VoiceRecordingState: Equatable, Sendable {
     case idle

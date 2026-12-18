@@ -34,6 +34,7 @@ public struct ComposerBar: View {
     private var suggestions: ((SuggestionPattern) -> AnyView)?
     private var header: ((ComposerMode) -> AnyView)?
     private var customSendButton: ((ComposerSendButton.Configuration) -> AnyView)?
+    private var customRecordButton: ((VoiceRecordButtonState) -> AnyView)?
     private var showsFormattingToggle = true
     private var customWaveform: ((VoiceWaveformContext) -> AnyView)?
     private var fieldAccessories: [ComposerAccessoryPlacement.Edge: Accessory] = [:]
@@ -152,6 +153,22 @@ public struct ComposerBar: View {
     public func sendButton<Content: View>(@ViewBuilder _ content: @escaping (ComposerSendButton.Configuration) -> Content) -> ComposerBar {
         var bar = self
         bar.customSendButton = { AnyView(content($0)) }
+        return bar
+    }
+
+    /// Replaces the look of the microphone button. The bar still handles
+    /// tapping and holding; the view receives whether it's held and the input level.
+    ///
+    /// ```swift
+    /// .recordButton { state in
+    ///     Image(systemName: "waveform.circle.fill")
+    ///         .font(.system(size: 34))
+    ///         .scaleEffect(state.isHolding ? 1.4 + CGFloat(state.level) * 0.3 : 1)
+    /// }
+    /// ```
+    public func recordButton<Content: View>(@ViewBuilder _ content: @escaping (VoiceRecordButtonState) -> Content) -> ComposerBar {
+        var bar = self
+        bar.customRecordButton = { AnyView(content($0)) }
         return bar
     }
 
@@ -482,13 +499,17 @@ public struct ComposerBar: View {
         switch trailingKind {
         case .holdMicrophone:
             // One view for the whole hold, so the gesture survives recording starting.
-            VoiceHoldButton(viewModel: viewModel)
+            VoiceHoldButton(viewModel: viewModel, customLabel: customRecordButton)
                 .transition(morph)
         case .tapMicrophone:
             Button {
                 Task { await viewModel.startVoiceRecording() }
             } label: {
-                CircleIcon(image: theme.icons.voice, theme: theme)
+                if let customRecordButton {
+                    customRecordButton(VoiceRecordButtonState())
+                } else {
+                    CircleIcon(image: theme.icons.voice, theme: theme)
+                }
             }
             .buttonStyle(.plain)
             .accessibilityLabel(theme.strings.recordVoice)
