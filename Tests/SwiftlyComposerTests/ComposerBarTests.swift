@@ -185,5 +185,27 @@ import UIKit
             #expect(host.sizeThatFits(in: CGSize(width: 390, height: 1000)).height > 30)
         }
     }
+
+    // MARK: Accessories
+
+    @Test func accessoriesFollowTheirVisibility() {
+        let composer = makeComposer()
+        let bar = ComposerBar(viewModel: composer) { _ in }
+            .fieldAccessory(.trailing) { ComposerFieldButton(Image(systemName: "face.smiling"), label: "Stickers") {} }
+            .fieldAccessory(.leading, visibility: .whileEmpty) { ComposerFieldButton(Image(systemName: "at"), label: "Mention") {} }
+            .trailingAccessory { ComposerCircleButton(Image(systemName: "camera"), label: "Camera") {} }
+        #expect(bar.isTrailingAccessoryShown)
+        #expect(bar.isFieldAccessoryShown(.leading) && bar.isFieldAccessoryShown(.trailing))
+        composer.textView.insertText("hi")
+        #expect(!bar.isTrailingAccessoryShown)
+        #expect(!bar.isFieldAccessoryShown(.leading))
+        #expect(bar.isFieldAccessoryShown(.trailing))
+        #expect(!ComposerBar(viewModel: composer) { _ in }.isFieldAccessoryShown(.trailing))
+
+        let host = UIHostingController(rootView: bar)
+        host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 200)
+        host.view.layoutIfNeeded()
+        #expect(host.sizeThatFits(in: CGSize(width: 390, height: 1000)).height > 30)
+    }
 }
 #endif

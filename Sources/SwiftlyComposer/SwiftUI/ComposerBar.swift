@@ -36,6 +36,13 @@ public struct ComposerBar: View {
     private var customSendButton: ((ComposerSendButton.Configuration) -> AnyView)?
     private var showsFormattingToggle = true
     private var customWaveform: ((VoiceWaveformContext) -> AnyView)?
+    private var fieldAccessories: [ComposerAccessoryPlacement.Edge: Accessory] = [:]
+    private var trailingAccessory: Accessory?
+
+    private struct Accessory {
+        let visibility: ComposerAccessoryVisibility
+        let content: () -> AnyView
+    }
 
     @State private var isPhotoPickerPresented = false
     @State private var photoSelection: [PhotosPickerItem] = []
@@ -155,6 +162,36 @@ public struct ComposerBar: View {
         return bar
     }
 
+    /// Adds a button inside the field, before or after the text, like a
+    /// sticker or emoji button. ``ComposerFieldButton`` matches the field's text.
+    ///
+    /// ```swift
+    /// .fieldAccessory(.trailing) {
+    ///     ComposerFieldButton(Image(systemName: "face.smiling"), label: "Stickers") { showStickers() }
+    /// }
+    /// ```
+    public func fieldAccessory<Content: View>(
+        _ edge: ComposerAccessoryPlacement.Edge = .trailing,
+        visibility: ComposerAccessoryVisibility = .always,
+        @ViewBuilder _ content: @escaping () -> Content
+    ) -> ComposerBar {
+        var bar = self
+        bar.fieldAccessories[edge] = Accessory(visibility: visibility, content: { AnyView(content()) })
+        return bar
+    }
+
+    /// Adds buttons after the field, before the send or microphone button,
+    /// like a camera button. By default they show only while the field is empty.
+    /// ``ComposerCircleButton`` matches the bar's other buttons.
+    public func trailingAccessory<Content: View>(
+        visibility: ComposerAccessoryVisibility = .whileEmpty,
+        @ViewBuilder _ content: @escaping () -> Content
+    ) -> ComposerBar {
+        var bar = self
+        bar.trailingAccessory = Accessory(visibility: visibility, content: { AnyView(content()) })
+        return bar
+    }
+
     /// Shows or hides the "Text formatting" toggle (in the "+" menu, or as its own button).
     public func formattingToggle(_ isShown: Bool) -> ComposerBar {
         var bar = self
@@ -181,6 +218,10 @@ public struct ComposerBar: View {
                         accessoryButton(theme: theme)
                     }
                     field(theme: theme)
+                    if let trailingAccessory, isTrailingAccessoryShown {
+                        trailingAccessory.content()
+                            .transition(.scale(scale: 0.3).combined(with: .opacity))
+                    }
                     trailingButton(theme: theme)
                 }
                 if viewModel.isFormattingToolbarVisible, !viewModel.isPlainTextMode {
@@ -200,6 +241,8 @@ public struct ComposerBar: View {
         .animation(.easeOut(duration: 0.2), value: viewModel.mode)
         .animation(.spring(response: 0.32, dampingFraction: 0.62), value: trailingKind)
         .animation(.easeOut(duration: 0.15), value: viewModel.voiceState)
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: viewModel.isEmpty)
+        .environment(\.composerTheme, theme)
         .onAppear { viewModel.onSend = onSend }
         .photosPicker(isPresented: $isPhotoPickerPresented, selection: $photoSelection, maxSelectionCount: 10, matching: .any(of: [.images, .videos]))
         .onChange(of: photoSelection) {
@@ -339,7 +382,9 @@ public struct ComposerBar: View {
                 if attachmentPlacement == .insideField(.leading) {
                     accessoryButton(theme: theme)
                 }
+                fieldAccessory(.leading)
                 ComposerView(viewModel: viewModel, placeholder: placeholder, keyCommands: keyCommands, pasteHandler: pasteHandler)
+                fieldAccessory(.trailing)
                 if attachmentPlacement == .insideField(.trailing) {
                     accessoryButton(theme: theme)
                 }
@@ -383,6 +428,26 @@ public struct ComposerBar: View {
                     EmptyView()
                 }
             }
+        }
+    }
+
+    private func isShown(_ accessory: Accessory) -> Bool {
+        accessory.visibility == .always || viewModel.isEmpty
+    }
+
+    var isTrailingAccessoryShown: Bool {
+        trailingAccessory.map(isShown) == true && viewModel.voiceState == .idle
+    }
+
+    func isFieldAccessoryShown(_ edge: ComposerAccessoryPlacement.Edge) -> Bool {
+        fieldAccessories[edge].map(isShown) == true
+    }
+
+    @ViewBuilder
+    private func fieldAccessory(_ edge: ComposerAccessoryPlacement.Edge) -> some View {
+        if let accessory = fieldAccessories[edge], isShown(accessory) {
+            accessory.content()
+                .transition(.scale(scale: 0.5).combined(with: .opacity))
         }
     }
 
@@ -481,6 +546,87 @@ public enum ComposerAccessoryPlacement: Hashable, Sendable {
     case leading
     /// A small icon inside the field, before or after the text.
     case insideField(Edge)
+}
+
+/// When an accessory button shows.
+public enum ComposerAccessoryVisibility: Hashable, Sendable {
+    case always
+    /// Only while nothing is typed, like WhatsApp's camera button.
+    case whileEmpty
+}
+
+/// A bare icon button sized to the field's text, for ``ComposerBar/fieldAccessory(_:visibility:_:)``.
+public struct ComposerFieldButton: View {
+    @Environment(\.composerTheme) private var theme
+    private let image: Image
+    private let label: String
+    private let tint: Color?
+    private let action: () -> Void
+
+    /// - Parameters:
+    ///   - image: The icon.
+    ///   - label: The accessibility label.
+    ///   - tint: The icon's colour; the theme's secondary text colour when `nil`.
+    public init(_ image: Image, label: String, tint: Color? = nil, action: @escaping () -> Void) {
+        self.image = image
+        self.label = label
+        self.tint = tint
+        self.action = action
+    }
+
+    public var body: some View {
+        let lineHeight = theme.text.font.lineHeight
+        Button(action: action) {
+            image
+                .font(.system(size: lineHeight * 0.8, weight: .regular))
+                .foregroundStyle(tint ?? theme.colors.secondaryText)
+                .frame(width: lineHeight + 4, height: lineHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+/// A round button like the bar's own, for ``ComposerBar/trailingAccessory(visibility:_:)``
+/// and custom "+" buttons.
+public struct ComposerCircleButton: View {
+    @Environment(\.composerTheme) private var theme
+    private let image: Image
+    private let label: String
+    private let tint: Color?
+    private let action: () -> Void
+
+    /// - Parameters:
+    ///   - image: The icon.
+    ///   - label: The accessibility label.
+    ///   - tint: The icon's colour; the theme's accent (or the app's tint) when `nil`.
+    public init(_ image: Image, label: String, tint: Color? = nil, action: @escaping () -> Void) {
+        self.image = image
+        self.label = label
+        self.tint = tint
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            CircleIcon(image: image, theme: theme, tint: tint)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+extension EnvironmentValues {
+    /// The theme of the enclosing ``ComposerBar``, as drawn.
+    public var composerTheme: ComposerTheme {
+        get { self[ComposerThemeKey.self] }
+        set { self[ComposerThemeKey.self] = newValue }
+    }
+}
+
+private struct ComposerThemeKey: EnvironmentKey {
+    static var defaultValue: ComposerTheme { .standard }
 }
 
 /// A round button icon on the theme's surface.
