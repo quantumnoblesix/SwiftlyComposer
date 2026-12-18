@@ -1,4 +1,5 @@
 #if canImport(UIKit)
+import AVFoundation
 import Foundation
 import SwiftUI
 import Testing
@@ -11,6 +12,19 @@ final class FakeRecorder: VoiceMessageRecorder {
     var denies = false
     var time: TimeInterval = 0
     var cancelled = false
+    var pauses = false
+    var stopped = false
+    private(set) var resumed = 0
+
+    var supportsPausing: Bool { pauses }
+
+    func pause() async throws -> VoiceMessage {
+        try await message()
+    }
+
+    func resume() async throws {
+        resumed += 1
+    }
 
     func start() async throws {
         if denies { throw VoiceRecordingError.permissionDenied }
@@ -21,6 +35,11 @@ final class FakeRecorder: VoiceMessageRecorder {
     var currentTime: TimeInterval { time }
 
     func stop() async throws -> VoiceMessage {
+        stopped = true
+        return try await message()
+    }
+
+    private func message() async throws -> VoiceMessage {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("fake-\(UUID().uuidString).m4a")
         FileManager.default.createFile(atPath: url.path, contents: Data())
         return VoiceMessage(fileURL: url, duration: time, waveform: [0.2, 0.8], contentType: "audio/mp4")
@@ -165,6 +184,147 @@ final class FakeRecorder: VoiceMessageRecorder {
             #expect(states.first == VoiceRecordButtonState(), "\(gesture)")
             window.isHidden = true
         }
+    }
+
+    // MARK: Hands-free recording
+
+    @Test func pauseListenResumeAndSend() async throws {
+        let composer = makeComposer()
+        let recorder = FakeRecorder()
+        recorder.pauses = true
+        composer.voiceRecorder = recorder
+        var sent: [ComposerMessage] = []
+        composer.onSend = { sent.append($0) }
+        await composer.startVoiceRecording()
+        #expect(composer.isVoiceRecordingHandsFree)
+        #expect(composer.canPauseVoiceRecording)
+
+        recorder.time = 2
+        await composer.pauseVoiceRecording()
+        guard case .paused(let paused) = composer.voiceState else {
+            Issue.record("expected a pause, got \(composer.voiceState)")
+            return
+        }
+        #expect(paused.duration == 2)
+        #expect(composer.isVoiceRecordingHandsFree)
+
+        await composer.resumeVoiceRecording()
+        #expect(composer.voiceState == .recording)
+        #expect(recorder.resumed == 1)
+
+        recorder.time = 5
+        await composer.pauseVoiceRecording()
+        await composer.stopAndSendVoiceRecording()
+        #expect(recorder.stopped)
+        #expect(composer.voiceState == .idle)
+        guard case .voice(let voice, _) = try #require(sent.first) else {
+            Issue.record("expected a voice message")
+            return
+        }
+        #expect(voice.duration == 5)
+    }
+
+    @Test func recorderThatCantPauseStopsInstead() async {
+        let composer = makeComposer()
+        let recorder = FakeRecorder()
+        composer.voiceRecorder = recorder
+        await composer.startVoiceRecording()
+        #expect(!composer.canPauseVoiceRecording)
+        await composer.pauseVoiceRecording()
+        guard case .preview = composer.voiceState else {
+            Issue.record("expected a finished message, got \(composer.voiceState)")
+            return
+        }
+        await composer.resumeVoiceRecording()
+        #expect(recorder.resumed == 0)
+    }
+
+    @Test func deletingWhilePausedCancels() async {
+        let composer = makeComposer()
+        let recorder = FakeRecorder()
+        recorder.pauses = true
+        composer.voiceRecorder = recorder
+        await composer.startVoiceRecording()
+        await composer.pauseVoiceRecording()
+        composer.deleteVoiceRecording()
+        #expect(recorder.cancelled)
+        #expect(composer.voiceState == .idle)
+    }
+
+    @Test func sendFinishesARecordingInProgress() async throws {
+        let composer = makeComposer()
+        let recorder = FakeRecorder()
+        composer.voiceRecorder = recorder
+        var sent: [ComposerMessage] = []
+        composer.onSend = { sent.append($0) }
+        await composer.startVoiceRecording()
+        composer.send()
+        for _ in 0..<40 where sent.isEmpty {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(sent.count == 1)
+        #expect(composer.voiceState == .idle)
+    }
+
+    @Test func holdingIsNotHandsFreeUntilLocked() async {
+        let composer = makeComposer()
+        composer.voiceRecorder = FakeRecorder()
+        composer.voiceRecordingGesture = .hold
+        #expect(!composer.isVoiceRecordingHandsFree)
+        await composer.startVoiceRecording()
+        #expect(!composer.isVoiceRecordingHandsFree)
+        composer.lockVoiceRecording()
+        #expect(composer.isVoiceRecordingHandsFree)
+    }
+
+    @Test func liveWaveformScrolls() {
+        #expect(VoiceWaveformView.scroll([1, 2, 3], to: 2) == [2, 3])
+        #expect(VoiceWaveformView.scroll([1], to: 3) == [0, 0, 1])
+    }
+
+    @Test func handsFreeViewRendersInEveryState() async {
+        let composer = makeComposer()
+        let recorder = FakeRecorder()
+        recorder.pauses = true
+        composer.voiceRecorder = recorder
+        let bar = ComposerBar(viewModel: composer) { _ in }
+            .voiceRecordingAccessory { Image(systemName: "1.circle") }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 300))
+        window.rootViewController = UIHostingController(rootView: bar)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        await composer.startVoiceRecording()
+        window.layoutIfNeeded()
+        await composer.pauseVoiceRecording()
+        window.layoutIfNeeded()
+        await composer.stopVoiceRecording()
+        window.layoutIfNeeded()
+        #expect(composer.isVoiceRecordingHandsFree)
+        composer.deleteVoiceRecording()
+    }
+
+    @Test func audioSegmentsAreJoined() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        func tone(_ name: String, seconds: Double) throws -> URL {
+            let url = directory.appendingPathComponent(name)
+            let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
+            let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1]
+            let file = try AVAudioFile(forWriting: url, settings: settings)
+            let frames = AVAudioFrameCount(44_100 * seconds)
+            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+            buffer.frameLength = frames
+            let samples = try #require(buffer.floatChannelData)[0]
+            for frame in 0..<Int(frames) { samples[frame] = sin(Float(frame) * 0.06) * 0.3 }
+            try file.write(from: buffer)
+            return url
+        }
+        let first = try tone("a.m4a", seconds: 0.6)
+        let second = try tone("b.m4a", seconds: 0.9)
+        let output = directory.appendingPathComponent("joined.m4a")
+        try await AudioRecorder.join([first, second], into: output)
+        let duration = try await AVURLAsset(url: output).load(.duration).seconds
+        #expect(abs(duration - 1.5) < 0.15, "\(duration)")
     }
 }
 #endif

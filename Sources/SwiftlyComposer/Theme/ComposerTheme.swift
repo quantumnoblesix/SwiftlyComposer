@@ -121,6 +121,8 @@ public struct ComposerTheme {
         public var bannerTitle: Font
         public var bannerBody: Font
         public var caption: Font
+        /// The voice recording's timer.
+        public var timer: Font
         public var suggestionTitle: Font
         public var suggestionSubtitle: Font
 
@@ -128,12 +130,14 @@ public struct ComposerTheme {
             bannerTitle: Font = .subheadline.weight(.semibold),
             bannerBody: Font = .subheadline,
             caption: Font = .caption.monospacedDigit(),
+            timer: Font = .body.monospacedDigit(),
             suggestionTitle: Font = .body.weight(.semibold),
             suggestionSubtitle: Font = .caption
         ) {
             self.bannerTitle = bannerTitle
             self.bannerBody = bannerBody
             self.caption = caption
+            self.timer = timer
             self.suggestionTitle = suggestionTitle
             self.suggestionSubtitle = suggestionSubtitle
         }
@@ -150,6 +154,7 @@ public struct ComposerTheme {
                 bannerTitle: scaled(size * 0.88, .semibold, .subheadline),
                 bannerBody: scaled(size * 0.88, .regular, .subheadline),
                 caption: scaled(size * 0.75, .medium, .caption1).monospacedDigit(),
+                timer: scaled(size, .regular, .body).monospacedDigit(),
                 suggestionTitle: scaled(size, .semibold, .body),
                 suggestionSubtitle: scaled(size * 0.75, .regular, .caption1)
             )
@@ -194,6 +199,9 @@ public struct ComposerTheme {
         public var formatting: Image
         public var voice: Image
         public var stopRecording: Image
+        public var pauseRecording: Image
+        /// Continues a paused recording.
+        public var resumeRecording: Image
         /// Shown above the microphone while holding to record.
         public var lockRecording: Image
         public var deleteRecording: Image
@@ -215,7 +223,9 @@ public struct ComposerTheme {
             formatting: Image = Image(systemName: "textformat"),
             voice: Image = Image(systemName: "mic.fill"),
             stopRecording: Image = Image(systemName: "stop.fill"),
-            lockRecording: Image = Image(systemName: "lock.fill"),
+            pauseRecording: Image = Image(systemName: "pause.fill"),
+            resumeRecording: Image = Image(systemName: "mic.fill"),
+            lockRecording: Image = Image(systemName: "lock.open"),
             deleteRecording: Image = Image(systemName: "trash"),
             play: Image = Image(systemName: "play.fill"),
             pause: Image = Image(systemName: "pause.fill"),
@@ -233,6 +243,8 @@ public struct ComposerTheme {
             self.formatting = formatting
             self.voice = voice
             self.stopRecording = stopRecording
+            self.pauseRecording = pauseRecording
+            self.resumeRecording = resumeRecording
             self.lockRecording = lockRecording
             self.deleteRecording = deleteRecording
             self.play = play
@@ -283,6 +295,8 @@ public struct ComposerStrings {
     public var formatting = "Text formatting"
     public var recordVoice = "Record voice message"
     public var stopRecording = "Stop recording"
+    public var pauseRecording = "Pause recording"
+    public var resumeRecording = "Continue recording"
     public var deleteRecording = "Delete recording"
     public var play = "Play"
     public var pause = "Pause"

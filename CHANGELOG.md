@@ -19,8 +19,10 @@ All notable changes to this project are documented here. The project follows
 - A "Format" submenu in the selection's edit menu.
 
 ### Voice messages
-- Tap to record (stop, listen, send) or hold to record (release to send, slide to cancel, slide up to lock; a tap records hands-free).
-- `AudioRecorder` (AAC) behind the `VoiceMessageRecorder` protocol, live waveform, preview with seeking, maximum duration.
+- Recording like WhatsApp. Hands-free (a tap, or a locked hold) replaces the bar with a capsule showing the timer and a live waveform scrolling in from the right, above delete, pause and send buttons. Pausing turns the capsule into a player of the recording so far, and the middle button continues recording into the same message.
+- Hold to record: release to send, slide left to cancel, slide up to the tall lock capsule to continue hands-free.
+- `voiceRecordingAccessory { … }` adds a view at the end of the recording capsule, such as a "view once" toggle.
+- `AudioRecorder` (AAC) behind the `VoiceMessageRecorder` protocol, which gains optional `pause()` / `resume()` (`supportsPausing`). `AudioRecorder` pauses by finishing a segment and joins the segments into one file. Recorders that can't pause offer a stop button instead; maximum duration.
 - Six waveform styles (`bars`, `bottomBars`, `line`, `envelope`, `dots`, `spectrum`) and a custom waveform hook.
 
 ### Theming

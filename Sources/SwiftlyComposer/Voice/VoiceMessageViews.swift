@@ -1,94 +1,162 @@
 #if canImport(UIKit)
 import SwiftUI
 
-/// The row shown in place of the text while recording.
+/// The row shown in the field while holding the microphone: a blinking
+/// microphone, the timer and "‹ Slide to cancel".
 struct VoiceRecordingRow: View {
     let viewModel: ComposerViewModel
-    var customWaveform: ((VoiceWaveformContext) -> AnyView)?
-    @State private var pulse = false
+    @State private var blink = false
 
     var body: some View {
         let theme = viewModel.resolvedTheme
+        let elapsed = Duration.seconds(viewModel.voiceElapsed).formatted(.time(pattern: .minuteSecond))
         HStack(spacing: 10) {
-            Circle()
-                .fill(theme.colors.destructive)
-                .frame(width: 9, height: 9)
-                .opacity(pulse ? 0.25 : 1)
-                .animation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: pulse)
-                .onAppear { pulse = true }
-            Text(Duration.seconds(viewModel.voiceElapsed).formatted(.time(pattern: .minuteSecond)))
-                .font(theme.fonts.caption)
-                .foregroundStyle(theme.colors.secondaryText)
-            if viewModel.voiceRecordingGesture == .hold, !viewModel.isVoiceRecordingLocked {
-                Spacer(minLength: 0)
-                SlideToCancelLabel(progress: viewModel.voiceCancelProgress, theme: theme)
-                Spacer(minLength: 0)
-            } else {
-                if let customWaveform {
-                    customWaveform(VoiceWaveformContext(levels: viewModel.voiceLevels, progress: nil, isRecording: true, seek: nil))
-                } else {
-                    VoiceWaveformView(levels: viewModel.voiceLevels, style: theme.waveform, color: theme.colors.waveform)
-                }
-                if viewModel.isVoiceRecordingLocked {
-                    // Locked: stop to listen before sending.
-                    Button {
-                        Task { await viewModel.stopVoiceRecording() }
-                    } label: {
-                        theme.icons.stopRecording
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(theme.colors.destructive)
-                            .frame(width: 24, height: 24)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(theme.strings.stopRecording)
-                }
-            }
+            theme.icons.voice
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(theme.colors.destructive)
+                .opacity(blink ? 0.2 : 1)
+                .animation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true), value: blink)
+                .onAppear { blink = true }
+            Text(elapsed)
+                .font(theme.fonts.timer)
+                .foregroundStyle(.primary)
+            Spacer(minLength: 0)
+            SlideToCancelLabel(progress: viewModel.voiceCancelProgress, theme: theme)
+            Spacer(minLength: 0)
         }
         .frame(height: viewModel.style.font.lineHeight)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(theme.strings.recordVoice)
-        .accessibilityValue(Duration.seconds(viewModel.voiceElapsed).formatted(.time(pattern: .minuteSecond)))
+        .accessibilityValue(elapsed)
     }
 }
 
-/// The row shown in place of the text while previewing a recording.
-struct VoicePreviewRow: View {
+/// Hands-free recording, like WhatsApp: a capsule with the timer and the live
+/// waveform (or a player while paused) above a row with delete, pause or
+/// continue, and send.
+struct VoiceSessionView: View {
     let viewModel: ComposerViewModel
-    let message: VoiceMessage
     var customWaveform: ((VoiceWaveformContext) -> AnyView)?
+    var capsuleAccessory: (() -> AnyView)?
+    let sendButton: (ComposerSendButton.Configuration) -> AnyView
 
     var body: some View {
         let theme = viewModel.resolvedTheme
-        let player = viewModel.voicePlayer
-        HStack(spacing: 10) {
-            Button {
-                player.togglePlayback()
-            } label: {
-                (player.isPlaying ? theme.icons.pause : theme.icons.play)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(theme.accentStyle)
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
+        VStack(spacing: theme.metrics.spacing + 4) {
+            capsule(theme: theme)
+            HStack(spacing: 0) {
+                Button { viewModel.deleteVoiceRecording() } label: {
+                    CircleIcon(image: theme.icons.deleteRecording, theme: theme, tint: theme.colors.destructive)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(theme.strings.deleteRecording)
+                Spacer(minLength: 0)
+                centerButton(theme: theme)
+                Spacer(minLength: 0)
+                sendButton(ComposerSendButton.Configuration(isEnabled: true, isEditing: false) {
+                    Task { await viewModel.stopAndSendVoiceRecording() }
+                })
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(player.isPlaying ? theme.strings.pause : theme.strings.play)
+        }
+    }
+
+    @ViewBuilder
+    private func capsule(theme: ComposerTheme) -> some View {
+        HStack(spacing: 12) {
+            switch viewModel.voiceState {
+            case .recording, .idle:
+                let elapsed = Duration.seconds(viewModel.voiceElapsed).formatted(.time(pattern: .minuteSecond))
+                Text(elapsed)
+                    .font(theme.fonts.timer)
+                    .foregroundStyle(.primary)
+                    .accessibilityLabel(theme.strings.recordVoice)
+                    .accessibilityValue(elapsed)
+                waveform(levels: viewModel.voiceLevels, progress: nil, seek: nil, theme: theme)
+            case .paused(let message), .preview(let message):
+                player(for: message, theme: theme)
+            }
+            if let capsuleAccessory {
+                capsuleAccessory()
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(height: theme.metrics.buttonSize * 1.3)
+        .composerSurface(theme.surface, in: Capsule())
+        .overlay {
+            if let border = theme.colors.fieldBorder {
+                Capsule().strokeBorder(border, lineWidth: 0.5)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func player(for message: VoiceMessage, theme: ComposerTheme) -> some View {
+        let player = viewModel.voicePlayer
+        Button {
+            player.togglePlayback()
+        } label: {
+            (player.isPlaying ? theme.icons.pause : theme.icons.play)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(theme.accentStyle)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(player.isPlaying ? theme.strings.pause : theme.strings.play)
+        waveform(levels: message.waveform, progress: player.progress, seek: { player.seek(to: $0) }, theme: theme)
+        Text(Duration.seconds(player.progress > 0 ? message.duration * player.progress : message.duration).formatted(.time(pattern: .minuteSecond)))
+            .font(theme.fonts.caption)
+            .foregroundStyle(theme.colors.secondaryText)
+    }
+
+    @ViewBuilder
+    private func waveform(levels: [Float], progress: Double?, seek: ((Double) -> Void)?, theme: ComposerTheme) -> some View {
+        Group {
             if let customWaveform {
-                customWaveform(VoiceWaveformContext(levels: message.waveform, progress: player.progress, isRecording: false, seek: { player.seek(to: $0) }))
+                customWaveform(VoiceWaveformContext(levels: levels, progress: progress, isRecording: progress == nil, seek: seek))
             } else {
                 VoiceWaveformView(
-                    levels: message.waveform,
-                    progress: player.progress,
+                    levels: levels,
+                    progress: progress,
                     style: theme.waveform,
                     color: theme.colors.waveform,
-                    onSeek: { player.seek(to: $0) }
+                    isLive: progress == nil,
+                    onSeek: seek
                 )
             }
-            Text(Duration.seconds(message.duration * (player.progress > 0 ? player.progress : 1)).formatted(.time(pattern: .minuteSecond)))
-                .font(theme.fonts.caption)
-                .foregroundStyle(theme.colors.secondaryText)
         }
-        .frame(height: max(24, viewModel.style.font.lineHeight))
+        .frame(height: 26)
+    }
+
+    @ViewBuilder
+    private func centerButton(theme: ComposerTheme) -> some View {
+        switch viewModel.voiceState {
+        case .recording:
+            let pauses = viewModel.canPauseVoiceRecording
+            Button {
+                Task { await viewModel.pauseVoiceRecording() }
+            } label: {
+                CircleIcon(
+                    image: pauses ? theme.icons.pauseRecording : theme.icons.stopRecording,
+                    theme: theme,
+                    tint: pauses ? .primary : theme.colors.destructive
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(pauses ? theme.strings.pauseRecording : theme.strings.stopRecording)
+            .transition(.scale(scale: 0.5).combined(with: .opacity))
+        case .paused:
+            Button {
+                Task { await viewModel.resumeVoiceRecording() }
+            } label: {
+                CircleIcon(image: theme.icons.resumeRecording, theme: theme, tint: theme.colors.destructive)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(theme.strings.resumeRecording)
+            .transition(.scale(scale: 0.5).combined(with: .opacity))
+        case .preview, .idle:
+            Color.clear.frame(width: theme.metrics.buttonSize, height: theme.metrics.buttonSize)
+        }
     }
 }
 #endif

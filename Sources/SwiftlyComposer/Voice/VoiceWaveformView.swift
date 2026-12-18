@@ -101,6 +101,7 @@ public struct VoiceWaveformView: View {
     private let style: VoiceWaveformStyle
     private let color: Color
     private let onSeek: ((Double) -> Void)?
+    private let isLive: Bool
 
     /// - Parameters:
     ///   - levels: Levels between 0 and 1, oldest first.
@@ -108,18 +109,21 @@ public struct VoiceWaveformView: View {
     ///   - style: How to draw the levels.
     ///   - color: Used when the style has no colour of its own.
     ///   - onSeek: Called with a position between 0 and 1 while dragging; `nil` disables seeking.
-    public init(levels: [Float], progress: Double? = nil, style: VoiceWaveformStyle = .bars, color: Color = .primary, onSeek: ((Double) -> Void)? = nil) {
+    ///   - isLive: Draws the newest levels at the right edge and scrolls older ones
+    ///     out to the left, as while recording, instead of fitting all levels.
+    public init(levels: [Float], progress: Double? = nil, style: VoiceWaveformStyle = .bars, color: Color = .primary, isLive: Bool = false, onSeek: ((Double) -> Void)? = nil) {
         self.levels = levels
         self.progress = progress
         self.style = style
         self.color = color
         self.onSeek = onSeek
+        self.isLive = isLive
     }
 
     public var body: some View {
         GeometryReader { proxy in
             Canvas { context, size in
-                Self.draw(levels: levels, progress: progress, style: style, color: color, in: &context, size: size)
+                Self.draw(levels: levels, progress: progress, style: style, color: color, isLive: isLive, in: &context, size: size)
             }
             .contentShape(Rectangle())
             .gesture(
@@ -134,7 +138,10 @@ public struct VoiceWaveformView: View {
 
     // MARK: - Drawing
 
-    static func draw(levels: [Float], progress: Double?, style: VoiceWaveformStyle, color: Color, in context: inout GraphicsContext, size: CGSize) {
+    static func draw(levels: [Float], progress: Double?, style: VoiceWaveformStyle, color: Color, isLive: Bool = false, in context: inout GraphicsContext, size: CGSize) {
+        let resample: ([Float], Int) -> [Float] = { levels, count in
+            isLive ? Self.scroll(levels, to: count) : Self.resample(levels, to: count)
+        }
         let base = style.color ?? color
         let played = style.playedColor ?? base
         let unplayed = base.opacity(progress == nil ? 1 : style.unplayedOpacity)
@@ -144,7 +151,7 @@ public struct VoiceWaveformView: View {
         case .line, .envelope:
             let step = max(2, style.spacing)
             let count = max(2, Int(size.width / step) + 1)
-            let samples = resample(levels, to: count)
+            let samples = resample(levels, count)
             let path = style.shape == .line
                 ? linePath(samples, style: style, size: size)
                 : envelopePath(samples, style: style, size: size)
@@ -166,7 +173,7 @@ public struct VoiceWaveformView: View {
         case .bars, .bottomBars, .spectrum:
             let pitch = style.barWidth + style.spacing
             let count = max(1, Int((size.width + style.spacing) / pitch))
-            let samples = resample(levels, to: count)
+            let samples = resample(levels, count)
             let radius = style.cornerRadius ?? style.barWidth / 2
             let gradient = style.gradient ?? (style.shape == .spectrum ? [base, base.opacity(0.25)] : nil)
             for (index, level) in samples.enumerated() {
@@ -193,7 +200,7 @@ public struct VoiceWaveformView: View {
             let pitch = style.barWidth + style.spacing
             let columns = max(1, Int((size.width + style.spacing) / pitch))
             let rows = max(1, Int((size.height + style.spacing) / pitch))
-            let samples = resample(levels, to: columns)
+            let samples = resample(levels, columns)
             for (column, level) in samples.enumerated() {
                 let lit = max(1, Int((max(style.minimumLevel, CGFloat(level)) * CGFloat(rows)).rounded()))
                 let x = CGFloat(column) * pitch
@@ -251,6 +258,12 @@ public struct VoiceWaveformView: View {
         }
         path.addLine(to: points[points.count - 1])
         return path
+    }
+
+    /// The newest `count` levels, padded on the left while there are fewer.
+    static func scroll(_ levels: [Float], to count: Int) -> [Float] {
+        if levels.count <= count { return Array(repeating: 0, count: count - levels.count) + levels }
+        return Array(levels.suffix(count))
     }
 
     /// Picks `count` levels; short lists are padded on the left so live input scrolls in from the right.
