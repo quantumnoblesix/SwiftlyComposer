@@ -24,6 +24,8 @@ All notable changes to this project are documented here. The project follows
 ### Theming
 - `ComposerTheme`: colours, fonts (custom fonts that scale with Dynamic Type), icons, metrics, strings and surface.
 - Mention pills as capsules or as styled text (`PillMentionRenderer(appearance:)`).
+- The composer follows the app by default: buttons use the SwiftUI `tint(_:)` (the accent colour unless changed; `colors.accent` is now optional), and on iOS 26 and later the text and chrome use the font set with `font(_:)` unless the theme chooses one.
+- `ComposerTheme.default`: set once at launch to style every composer created without a theme.
 
 ### Fixes
 - Glass is drawn behind the field: wrapping the text view in `glassEffect` made SwiftUI re-host it while focused and hang.
