@@ -6,12 +6,28 @@ import SwiftlyComposer
 @MainActor
 final class SimulatedRecorder: VoiceMessageRecorder {
     private var start = Date()
+    /// Time recorded before the last pause.
+    private var recordedBefore: TimeInterval = 0
     private var levels: [Float] = []
     private var isRecording = false
 
     func start() async throws {
         start = Date()
+        recordedBefore = 0
         levels = []
+        isRecording = true
+    }
+
+    var supportsPausing: Bool { true }
+
+    func pause() async throws -> VoiceMessage {
+        recordedBefore = currentTime
+        isRecording = false
+        return try message(duration: recordedBefore)
+    }
+
+    func resume() async throws {
+        start = Date()
         isRecording = true
     }
 
@@ -23,11 +39,16 @@ final class SimulatedRecorder: VoiceMessageRecorder {
         return level
     }
 
-    var currentTime: TimeInterval { isRecording ? Date().timeIntervalSince(start) : 0 }
+    var currentTime: TimeInterval { recordedBefore + (isRecording ? Date().timeIntervalSince(start) : 0) }
 
     func stop() async throws -> VoiceMessage {
         let duration = currentTime
         isRecording = false
+        recordedBefore = 0
+        return try message(duration: duration)
+    }
+
+    private func message(duration: TimeInterval) throws -> VoiceMessage {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("simulated-\(UUID().uuidString).caf")
         try writeTone(to: url, duration: duration)
         let waveform = (0..<100).map { index -> Float in
@@ -39,6 +60,7 @@ final class SimulatedRecorder: VoiceMessageRecorder {
 
     func cancel() {
         isRecording = false
+        recordedBefore = 0
     }
 
     private func writeTone(to url: URL, duration: TimeInterval) throws {
