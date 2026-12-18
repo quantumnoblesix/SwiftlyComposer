@@ -34,6 +34,27 @@ public protocol VoiceMessageRecorder: AnyObject {
     func stop() async throws -> VoiceMessage
     /// Stops recording and deletes it.
     func cancel()
+
+    /// Whether ``pause()`` and ``resume()`` work. Without them the composer
+    /// offers stopping instead, after which the message can't be continued.
+    var supportsPausing: Bool { get }
+    /// Pauses and returns the recording so far, playable for listening before
+    /// recording more. ``stop()`` may follow a pause.
+    func pause() async throws -> VoiceMessage
+    /// Continues recording into the same message after ``pause()``.
+    func resume() async throws
+}
+
+extension VoiceMessageRecorder {
+    public var supportsPausing: Bool { false }
+
+    public func pause() async throws -> VoiceMessage {
+        throw VoiceRecordingError.failed("This recorder can't pause.")
+    }
+
+    public func resume() async throws {
+        throw VoiceRecordingError.failed("This recorder can't pause.")
+    }
 }
 
 public enum VoiceRecordingError: Error, Equatable {
@@ -43,7 +64,7 @@ public enum VoiceRecordingError: Error, Equatable {
 
 /// How the microphone button records.
 public enum VoiceRecordingGesture: Sendable {
-    /// Tap to start, tap to stop, then preview.
+    /// Tap to record hands-free: pause to listen, resume, delete or send.
     case tap
     /// Hold to record and release to send; slide left to cancel, slide up to
     /// lock for hands-free recording (like WhatsApp and Telegram). A simple
@@ -74,7 +95,9 @@ public struct VoiceRecordButtonState: Hashable, Sendable {
 public enum VoiceRecordingState: Equatable, Sendable {
     case idle
     case recording
-    /// Recorded and waiting to be sent or deleted.
+    /// Paused: the recording so far can be listened to, continued, deleted or sent.
+    case paused(VoiceMessage)
+    /// Finished (stopped, or at the maximum duration) and waiting to be sent or deleted.
     case preview(VoiceMessage)
 }
 

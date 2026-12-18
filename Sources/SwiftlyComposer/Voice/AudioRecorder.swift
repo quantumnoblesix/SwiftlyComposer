@@ -2,11 +2,16 @@
 import AVFoundation
 import Foundation
 
-/// Records voice messages as mono AAC (`.m4a`) with AVFoundation.
+/// Records voice messages as mono AAC (`.m4a`) with AVFoundation. Pausing
+/// finishes a segment; resuming starts another, and the segments are joined
+/// into one file.
 @MainActor
 public final class AudioRecorder: VoiceMessageRecorder {
     private let directory: URL
     private var recorder: AVAudioRecorder?
+    /// Finished segments, oldest first.
+    private var segments: [URL] = []
+    private var finishedDuration: TimeInterval = 0
     private var levels: [Float] = []
 
     /// - Parameter directory: Where recordings are written; the temporary directory by default.
@@ -18,24 +23,9 @@ public final class AudioRecorder: VoiceMessageRecorder {
         guard await AVAudioApplication.requestRecordPermission() else {
             throw VoiceRecordingError.permissionDenied
         }
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
-        try session.setActive(true)
-
-        let url = directory.appendingPathComponent("voice-\(UUID().uuidString).m4a")
-        let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatMPEG4AAC,
-            AVSampleRateKey: 44_100,
-            AVNumberOfChannelsKey: 1,
-            AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
-        ]
-        let recorder = try AVAudioRecorder(url: url, settings: settings)
-        recorder.isMeteringEnabled = true
-        guard recorder.record() else {
-            throw VoiceRecordingError.failed("The recorder could not start.")
-        }
-        self.recorder = recorder
+        discardSegments()
         levels = []
+        try startSegment()
     }
 
     public func sampleLevel() -> Float {
@@ -47,28 +37,114 @@ public final class AudioRecorder: VoiceMessageRecorder {
     }
 
     public var currentTime: TimeInterval {
-        recorder?.currentTime ?? 0
+        finishedDuration + (recorder?.currentTime ?? 0)
+    }
+
+    public var supportsPausing: Bool { true }
+
+    public func pause() async throws -> VoiceMessage {
+        finishSegment()
+        let file = try await joinSegments()
+        segments = [file]
+        return message(at: file)
+    }
+
+    public func resume() async throws {
+        guard recorder == nil, !segments.isEmpty else { return }
+        try startSegment()
     }
 
     public func stop() async throws -> VoiceMessage {
-        guard let recorder else { throw VoiceRecordingError.failed("Nothing is being recorded.") }
-        let duration = recorder.currentTime
-        recorder.stop()
-        self.recorder = nil
+        finishSegment()
+        guard !segments.isEmpty else { throw VoiceRecordingError.failed("Nothing is being recorded.") }
+        let file = try await joinSegments()
+        let result = message(at: file)
+        segments = []
+        finishedDuration = 0
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        return VoiceMessage(
-            fileURL: recorder.url,
-            duration: duration,
-            waveform: Waveform.downsample(levels, to: 100),
-            contentType: "audio/mp4"
-        )
+        return result
     }
 
     public func cancel() {
         recorder?.stop()
         recorder?.deleteRecording()
         recorder = nil
+        discardSegments()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    // MARK: - Segments
+
+    private func startSegment() throws {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+        try session.setActive(true)
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: 44_100,
+            AVNumberOfChannelsKey: 1,
+            AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
+        ]
+        let recorder = try AVAudioRecorder(url: newFileURL(), settings: settings)
+        recorder.isMeteringEnabled = true
+        guard recorder.record() else {
+            throw VoiceRecordingError.failed("The recorder could not start.")
+        }
+        self.recorder = recorder
+    }
+
+    private func finishSegment() {
+        guard let recorder else { return }
+        finishedDuration += recorder.currentTime
+        recorder.stop()
+        segments.append(recorder.url)
+        self.recorder = nil
+    }
+
+    private func discardSegments() {
+        for segment in segments { try? FileManager.default.removeItem(at: segment) }
+        segments = []
+        finishedDuration = 0
+    }
+
+    private func message(at file: URL) -> VoiceMessage {
+        VoiceMessage(fileURL: file, duration: finishedDuration, waveform: Waveform.downsample(levels, to: 100), contentType: "audio/mp4")
+    }
+
+    private func newFileURL() -> URL {
+        directory.appendingPathComponent("voice-\(UUID().uuidString).m4a")
+    }
+
+    /// Joins the segments into one file, deleting them; a single segment is returned as is.
+    private func joinSegments() async throws -> URL {
+        guard segments.count > 1 else {
+            guard let only = segments.first else { throw VoiceRecordingError.failed("Nothing was recorded.") }
+            return only
+        }
+        let output = newFileURL()
+        try await Self.join(segments, into: output)
+        for segment in segments { try? FileManager.default.removeItem(at: segment) }
+        return output
+    }
+
+    /// Appends audio files one after another into an `.m4a` file.
+    static func join(_ files: [URL], into output: URL) async throws {
+        let composition = AVMutableComposition()
+        guard let track = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+            throw VoiceRecordingError.failed("The recording could not be joined.")
+        }
+        var cursor = CMTime.zero
+        for file in files {
+            let asset = AVURLAsset(url: file)
+            guard let source = try await asset.loadTracks(withMediaType: .audio).first else { continue }
+            let duration = try await asset.load(.duration)
+            try track.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: source, at: cursor)
+            cursor = cursor + duration
+        }
+        guard let export = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetAppleM4A) else {
+            throw VoiceRecordingError.failed("The recording could not be joined.")
+        }
+        try await export.export(to: output, as: .m4a)
     }
 }
 

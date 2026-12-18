@@ -136,7 +136,7 @@ public final class ComposerViewModel {
     public internal(set) var voiceState: VoiceRecordingState = .idle
     /// How long the current recording is.
     public internal(set) var voiceElapsed: TimeInterval = 0
-    /// Recent input levels for the live waveform, oldest first.
+    /// Recent input levels for the live waveform, oldest first (about 20 a second).
     public internal(set) var voiceLevels: [Float] = []
     /// The last recording error, e.g. a denied microphone; ``ComposerBar`` shows an alert.
     public var voiceError: VoiceRecordingError?
@@ -293,14 +293,20 @@ public final class ComposerViewModel {
     }
 
     /// Passes the content to ``onSend`` and empties the composer. An unchanged
-    /// edit just leaves edit mode. While previewing a voice message, sends it.
+    /// edit just leaves edit mode. During a voice recording, finishes and sends it.
     public func send() {
-        if case .preview(let voiceMessage) = voiceState {
+        switch voiceState {
+        case .preview(let voiceMessage):
             voicePlayer.stop()
             onSend?(.voice(voiceMessage, mode: mode))
             voiceState = .idle
             mode = .newMessage
             return
+        case .recording, .paused:
+            Task { await stopAndSendVoiceRecording() }
+            return
+        case .idle:
+            break
         }
         if case .edit = mode, !canSend, isSendingAllowed {
             cancelMode()

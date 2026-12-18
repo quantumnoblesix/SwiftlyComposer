@@ -60,7 +60,7 @@ struct VoiceHoldButton: View {
         .overlay(alignment: .top) {
             if isHolding {
                 LockIndicator(progress: viewModel.voiceLockProgress, theme: theme)
-                    .offset(y: -size * 2.6)
+                    .alignmentGuide(.top) { $0[.bottom] + size * 0.9 }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -146,25 +146,33 @@ struct VoiceHoldButton: View {
     }
 }
 
-/// The lock above the microphone; it fills as the finger slides up.
+/// The tall capsule above the microphone, like WhatsApp's: a lock and an
+/// arrow pointing up. It shortens and the lock lights up as the finger slides up.
 struct LockIndicator: View {
     let progress: CGFloat
     let theme: ComposerTheme
+    @State private var nudge = false
 
     var body: some View {
-        VStack(spacing: 4) {
+        let size = theme.metrics.buttonSize
+        VStack(spacing: 6) {
             theme.icons.lockRecording
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(progress > 0.6 ? theme.accentStyle : AnyShapeStyle(theme.colors.secondaryText))
+                .font(.system(size: size * 0.42, weight: .medium))
+                .foregroundStyle(progress > 0.6 ? theme.accentStyle : AnyShapeStyle(Color.primary.opacity(0.75)))
             Image(systemName: "chevron.up")
-                .font(.system(size: 11, weight: .bold))
+                .font(.system(size: size * 0.32, weight: .semibold))
                 .foregroundStyle(theme.colors.secondaryText)
-                .offset(y: -progress * 6)
+                .offset(y: nudge ? -4 : 2)
+                .opacity(1 - progress)
+                .animation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true), value: nudge)
+            Spacer(minLength: 0)
         }
-        .frame(width: 36, height: 64 - progress * 18)
+        .padding(.top, size * 0.35)
+        .frame(width: size * 1.1, height: size * (3 - progress * 1.4))
         .composerSurface(theme.surface, in: Capsule())
-        .scaleEffect(1 + progress * 0.12)
         .animation(.easeOut(duration: 0.1), value: progress)
+        .onAppear { nudge = true }
+        .accessibilityHidden(true)
     }
 }
 
