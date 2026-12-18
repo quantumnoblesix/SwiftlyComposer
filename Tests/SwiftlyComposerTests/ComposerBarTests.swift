@@ -120,12 +120,70 @@ import UIKit
         let composer = ComposerViewModel()
         let bar = ComposerBar(viewModel: composer, placeholder: "Message") { _ in }
             .attachmentMenu { Button("Photo") {} }
+            .onAttachments { _ in }
             .attachmentButton(placement: .insideField(.trailing))
         let host = UIHostingController(rootView: bar)
         host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 200)
         host.view.layoutIfNeeded()
         #expect(composer.textView.window == nil || composer.textView.superview != nil)
         #expect(host.sizeThatFits(in: CGSize(width: 390, height: 1000)).height > 30)
+    }
+
+    // MARK: "+" button
+
+    @Test func builtInPickersNeedAnAttachmentHandler() {
+        let composer = ComposerViewModel()
+        let bar = ComposerBar(viewModel: composer) { _ in }
+        #expect(bar.visibleActions.map(\.id) == ["textFormatting"])
+        let handled = bar.onAttachments { _ in }
+        let pickers = CameraPicker.isAvailable ? ["photoLibrary", "camera", "files"] : ["photoLibrary", "files"]
+        #expect(handled.visibleActions.map(\.id) == pickers + ["textFormatting"])
+        #expect(handled.formattingToggle(false).visibleActions.map(\.id) == pickers)
+        composer.isPlainTextMode = true
+        #expect(handled.visibleActions.map(\.id) == pickers)
+    }
+
+    @Test func actionsCanBeReorderedRenamedAndExtended() {
+        var ran = false
+        let bar = ComposerBar(viewModel: ComposerViewModel()) { _ in }
+            .attachmentActions([
+                .custom(id: "poll", title: "Poll", image: Image(systemName: "chart.bar")) { ran = true },
+                .textFormatting.title("Formatting"),
+                .files,
+            ])
+        let actions = bar.visibleActions
+        #expect(actions.map(\.id) == ["poll", "textFormatting"])
+        let strings = ComposerStrings()
+        #expect(actions[1].resolvedTitle(strings) == "Formatting")
+        #expect(ComposerAttachmentAction.camera.resolvedTitle(strings) == strings.camera)
+        if case .custom(let run) = actions[0].kind { run() }
+        #expect(ran)
+    }
+
+    @Test func pickedFilesAreCopiedWithTheirKind() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let pdf = directory.appendingPathComponent("report.pdf")
+        let png = directory.appendingPathComponent("photo.png")
+        try Data("%PDF-1.4".utf8).write(to: pdf)
+        try #require(UIImage(systemName: "star")?.pngData()).write(to: png)
+        let attachments = AttachmentLoader.load([pdf, png])
+        #expect(attachments.map(\.kind) == [.file, .image])
+        #expect(attachments[0].fileURL.lastPathComponent == "report.pdf")
+        #expect(attachments[0].fileURL != pdf)
+        #expect(FileManager.default.fileExists(atPath: attachments[1].fileURL.path))
+    }
+
+    @Test func leadingButtonCanBeHiddenOrReplaced() {
+        for bar in [
+            ComposerBar(viewModel: ComposerViewModel()) { _ in }.leadingButton(.hidden),
+            ComposerBar(viewModel: ComposerViewModel()) { _ in }.leadingButton { Text("Mine") },
+        ] {
+            let host = UIHostingController(rootView: bar)
+            host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 200)
+            host.view.layoutIfNeeded()
+            #expect(host.sizeThatFits(in: CGSize(width: 390, height: 1000)).height > 30)
+        }
     }
 }
 #endif
