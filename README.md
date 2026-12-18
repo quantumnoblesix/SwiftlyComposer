@@ -47,17 +47,19 @@ struct ChatInput: View {
             case .voice(let voice, let mode): upload(voice, mode)
             }
         }
-        .attachmentMenu {
-            Button("Photo Library", systemImage: "photo") { /* … */ }
-        }
+        .onAttachments { attachments in upload(attachments) }      // Photos, Camera, Files
+        .suggestionProvider { suggestion in await members(matching: suggestion.text) }
         .onAppear { composer.voiceRecorder = AudioRecorder() }
     }
 }
 ```
 
-`ComposerBar` brings a Liquid Glass field, reply and edit banners, an attachment menu, a
-formatting toolbar, suggestions, voice messages (tap or hold to record) and Markdown shortcuts
-that format as you type. Everything is themable through `ComposerTheme`. See *Getting started*
+`ComposerBar` brings a Liquid Glass field, reply and edit banners, a "+" menu with built-in
+photo, camera and file pickers, accessory buttons inside and beside the field, a view above the
+bar, a formatting toolbar, mention and command suggestions from your data, voice messages
+recorded like WhatsApp (hands-free with pause and resume, or hold with slide to cancel and lock)
+and Markdown shortcuts that format as you type. It follows your app's tint and font, and every
+part can be themed through `ComposerTheme` or replaced with your own view. See *Getting started*
 in the documentation and the example app.
 
 ## Using the engine

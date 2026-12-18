@@ -1,7 +1,7 @@
 #if canImport(UIKit)
 import SwiftUI
 
-/// Draws a waveform style of your own; see ``VoiceWaveformStyle/init(renderer:)``.
+/// Draws a waveform style of your own; see ``VoiceWaveformStyle/init(renderer:color:playedColor:unplayedOpacity:)``.
 ///
 /// ```swift
 /// struct HeartbeatRenderer: VoiceWaveformRenderer {
@@ -44,7 +44,7 @@ public struct VoiceWaveformRenderContext {
 }
 
 /// How voice-message waveforms are drawn, set with ``ComposerTheme/waveform``.
-/// Six shapes are built in; add your own with ``init(renderer:)``.
+/// Six shapes are built in; add your own with ``init(renderer:color:playedColor:unplayedOpacity:)``.
 public struct VoiceWaveformStyle: Sendable {
     public enum Shape: String, CaseIterable, Hashable, Sendable {
         /// Rounded bars centred vertically, like WhatsApp.
@@ -317,13 +317,13 @@ public struct VoiceWaveformView: View {
     }
 
     /// The newest `count` levels, padded on the left while there are fewer.
-    static func scroll(_ levels: [Float], to count: Int) -> [Float] {
+    nonisolated static func scroll(_ levels: [Float], to count: Int) -> [Float] {
         if levels.count <= count { return Array(repeating: 0, count: count - levels.count) + levels }
         return Array(levels.suffix(count))
     }
 
     /// Picks `count` levels; short lists are padded on the left so live input scrolls in from the right.
-    static func resample(_ levels: [Float], to count: Int) -> [Float] {
+    nonisolated static func resample(_ levels: [Float], to count: Int) -> [Float] {
         if levels.count <= count { return Array(repeating: 0, count: count - levels.count) + levels }
         return Waveform.downsample(levels, to: count)
     }

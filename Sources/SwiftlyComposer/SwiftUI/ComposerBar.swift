@@ -276,8 +276,17 @@ public struct ComposerBar: View {
                     topAccessory()
                 }
                 let isHandsFree = viewModel.isVoiceRecordingHandsFree
-                ZStack(alignment: .bottom) {
-                    // Kept (invisible) while recording hands-free, so the text view keeps its place and focus.
+                // The microphone is only offered while the field is empty, so
+                // hands-free recording can take the field's place.
+                if isHandsFree {
+                    VoiceSessionView(
+                        viewModel: viewModel,
+                        customWaveform: customWaveform,
+                        capsuleAccessory: voiceRecordingAccessory,
+                        sendButton: { sendButton(for: $0, theme: theme) }
+                    )
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else {
                     HStack(alignment: .bottom, spacing: theme.metrics.spacing) {
                         if attachmentPlacement == .leading, viewModel.voiceState == .idle {
                             accessoryButton(theme: theme)
@@ -290,18 +299,7 @@ public struct ComposerBar: View {
                         }
                         trailingButton(theme: theme)
                     }
-                    .opacity(isHandsFree ? 0 : 1)
-                    .allowsHitTesting(!isHandsFree)
-                    .accessibilityHidden(isHandsFree)
-                    if isHandsFree {
-                        VoiceSessionView(
-                            viewModel: viewModel,
-                            customWaveform: customWaveform,
-                            capsuleAccessory: voiceRecordingAccessory,
-                            sendButton: { sendButton(for: $0, theme: theme) }
-                        )
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
+                    .transition(.opacity)
                 }
                 if viewModel.isFormattingToolbarVisible, !viewModel.isPlainTextMode {
                     ComposerFormattingToolbar(viewModel: viewModel) {
@@ -466,13 +464,14 @@ public struct ComposerBar: View {
                 }
             }
             HStack(alignment: .bottom, spacing: 6) {
-                if attachmentPlacement == .insideField(.leading) {
+                let isIdle = viewModel.voiceState == .idle
+                if isIdle, attachmentPlacement == .insideField(.leading) {
                     accessoryButton(theme: theme)
                 }
-                fieldAccessory(.leading)
+                if isIdle { fieldAccessory(.leading) }
                 ComposerView(viewModel: viewModel, placeholder: placeholder, keyCommands: keyCommands, pasteHandler: pasteHandler)
-                fieldAccessory(.trailing)
-                if attachmentPlacement == .insideField(.trailing) {
+                if isIdle { fieldAccessory(.trailing) }
+                if isIdle, attachmentPlacement == .insideField(.trailing) {
                     accessoryButton(theme: theme)
                 }
             }
@@ -628,6 +627,7 @@ public struct ComposerFieldButton: View {
     ///   - image: The icon.
     ///   - label: The accessibility label.
     ///   - tint: The icon's colour; the theme's secondary text colour when `nil`.
+    ///   - action: What a tap does.
     public init(_ image: Image, label: String, tint: Color? = nil, action: @escaping () -> Void) {
         self.image = image
         self.label = label
@@ -662,6 +662,7 @@ public struct ComposerCircleButton: View {
     ///   - image: The icon.
     ///   - label: The accessibility label.
     ///   - tint: The icon's colour; the theme's accent (or the app's tint) when `nil`.
+    ///   - action: What a tap does.
     public init(_ image: Image, label: String, tint: Color? = nil, action: @escaping () -> Void) {
         self.image = image
         self.label = label

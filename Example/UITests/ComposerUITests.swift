@@ -114,4 +114,49 @@ final class ComposerUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["reply to Me"].waitForExistence(timeout: 2))
         XCTAssertFalse(app.staticTexts["Replying to Me"].exists)
     }
+
+    @MainActor
+    func testHandsFreeRecordingPausesResumesAndSends() {
+        app.buttons["Record voice message"].tap()
+        let pause = app.buttons["Pause recording"]
+        XCTAssertTrue(pause.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Delete recording"].exists)
+        pause.tap()
+        let resume = app.buttons["Continue recording"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 3))
+        XCTAssertEqual(app.buttons.matching(identifier: "arrow.up").count, 1, "only the recording's send button")
+        XCTAssertFalse(composer.exists, "the hidden text view isn't exposed under the recording")
+        XCTAssertTrue(app.buttons["Play"].exists)
+        resume.tap()
+        XCTAssertTrue(pause.waitForExistence(timeout: 3))
+        send()
+        let sent = app.staticTexts.matching(identifier: "message.markdown").allElementsBoundByIndex.last
+        XCTAssertTrue(sent?.waitForExistence(timeout: 3) == true)
+        XCTAssertTrue(lastMessage("message.markdown").hasPrefix("🎤 Voice message"))
+        XCTAssertTrue(app.buttons["Record voice message"].waitForExistence(timeout: 3))
+
+        // The field is back and still types.
+        composer.tap()
+        composer.typeText("after")
+        send()
+        XCTAssertEqual(lastMessage("message.markdown"), "after")
+    }
+
+    @MainActor
+    func testCameraButtonHidesWhileTyping() {
+        XCTAssertTrue(app.buttons["Camera"].exists)
+        composer.tap()
+        composer.typeText("x")
+        XCTAssertFalse(app.buttons["Camera"].waitForExistence(timeout: 1))
+        composer.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertTrue(app.buttons["Camera"].waitForExistence(timeout: 2))
+    }
+
+    @MainActor
+    func testStickerButtonInsideTheField() {
+        composer.tap()
+        app.buttons["Stickers"].tap()
+        send()
+        XCTAssertEqual(lastMessage("message.markdown"), "😄")
+    }
 }
