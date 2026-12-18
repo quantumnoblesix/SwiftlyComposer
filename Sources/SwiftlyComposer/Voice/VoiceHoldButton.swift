@@ -19,7 +19,7 @@ struct VoiceHoldButton: View {
     static let lockDistance: CGFloat = 70
 
     var body: some View {
-        let theme = viewModel.theme
+        let theme = viewModel.resolvedTheme
         let size = theme.metrics.buttonSize
         let level = CGFloat(viewModel.voiceLevels.last ?? 0)
 
@@ -27,7 +27,7 @@ struct VoiceHoldButton: View {
             if isHolding {
                 // A ring that breathes with the input level.
                 Circle()
-                    .fill(theme.colors.accent.opacity(0.22))
+                    .fill(theme.accentStyle(opacity: 0.22))
                     .frame(width: size * 2.2, height: size * 2.2)
                     .scaleEffect(0.8 + level * 0.6)
                     .animation(.easeOut(duration: 0.12), value: level)
@@ -39,7 +39,7 @@ struct VoiceHoldButton: View {
                         .font(.system(size: size * 0.42, weight: .semibold))
                         .foregroundStyle(theme.colors.onAccent)
                         .frame(width: size, height: size)
-                        .background(theme.colors.accent, in: Circle())
+                        .background(theme.accentStyle, in: Circle())
                 } else {
                     CircleIcon(image: theme.icons.voice, theme: theme)
                 }
@@ -146,7 +146,7 @@ struct LockIndicator: View {
         VStack(spacing: 4) {
             theme.icons.lockRecording
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(progress > 0.6 ? theme.colors.accent : theme.colors.secondaryText)
+                .foregroundStyle(progress > 0.6 ? theme.accentStyle : AnyShapeStyle(theme.colors.secondaryText))
             Image(systemName: "chevron.up")
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(theme.colors.secondaryText)

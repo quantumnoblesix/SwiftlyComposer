@@ -6,12 +6,17 @@ import UIKit
 /// and the chrome around it, such as the field surface, buttons, banners and
 /// toolbar.
 ///
+/// Out of the box the composer follows the app: its buttons use the tint set
+/// with SwiftUI's `tint(_:)` (the app's accent colour unless changed), and on
+/// iOS 26 and later its text uses the font set with `font(_:)`. Set a value
+/// in the theme to override it:
+///
 /// ```swift
 /// var theme = ComposerTheme.standard
 /// theme.text.font = ComposerStyle.font(named: "Satoshi-Regular", size: 16)
 /// theme.colors.accent = Color("BrandTeal")
 /// theme.surface = .solid(Color(.secondarySystemBackground))
-/// let composer = ComposerViewModel(theme: theme)
+/// ComposerTheme.default = theme   // every composer created from now on
 /// ```
 public struct ComposerTheme {
     /// Fonts and colours of the text inside the field.
@@ -49,12 +54,16 @@ public struct ComposerTheme {
     /// System fonts and colours, with Liquid Glass on iOS 26 and later.
     public static var standard: ComposerTheme { ComposerTheme() }
 
+    /// The theme of every ``ComposerViewModel`` created without one. Set it
+    /// once when the app starts to style all its composers.
+    @MainActor public static var `default` = ComposerTheme()
+
     /// A theme whose field text and chrome use the same font family.
     /// `font` is the field's font; banners and captions are derived from it.
-    public static func with(font: UIFont, accent: Color = .accentColor) -> ComposerTheme {
+    /// `accent` `nil` follows the app's tint.
+    public static func with(font: UIFont, accent: Color? = nil) -> ComposerTheme {
         var theme = ComposerTheme()
         theme.text.font = font
-        theme.text.codeFont = .monospacedSystemFont(ofSize: font.pointSize * 0.94, weight: .regular)
         theme.fonts = Fonts(derivedFrom: font)
         theme.colors.accent = accent
         return theme
@@ -63,8 +72,9 @@ public struct ComposerTheme {
     // MARK: - Parts
 
     public struct Colors {
-        /// Send button, "+" button, active toolbar items and recording controls.
-        public var accent: Color
+        /// Send button, "+" button, active toolbar items and recording controls;
+        /// `nil` follows the app's tint (SwiftUI's `tint(_:)`).
+        public var accent: Color?
         /// Icons and text on top of ``accent``.
         public var onAccent: Color
         /// Secondary text: banners, timers, counters.
@@ -83,7 +93,7 @@ public struct ComposerTheme {
         public var waveform: Color
 
         public init(
-            accent: Color = .accentColor,
+            accent: Color? = nil,
             onAccent: Color = .white,
             secondaryText: Color = .secondary,
             disabled: Color = Color(.tertiaryLabel),
@@ -106,7 +116,8 @@ public struct ComposerTheme {
     }
 
     /// Fonts of the chrome. The field's own font is ``ComposerStyle/font``.
-    public struct Fonts {
+    /// Left as they are, they follow the app's SwiftUI font on iOS 26 and later.
+    public struct Fonts: Equatable {
         public var bannerTitle: Font
         public var bannerBody: Font
         public var caption: Font
@@ -324,6 +335,36 @@ public struct ComposerStrings {
     }
 }
 
+// MARK: - Following the app
+
+extension ComposerTheme {
+    /// The theme with the app's font in place of fonts that weren't chosen.
+    func resolved(environmentFont: UIFont?) -> ComposerTheme {
+        guard let environmentFont else { return self }
+        var theme = self
+        theme.text = text.resolved(environmentFont: environmentFont)
+        if fonts == Fonts() { theme.fonts = Fonts(derivedFrom: environmentFont) }
+        return theme
+    }
+
+    /// The accent as a fill: the theme's colour, or the app's tint.
+    var accentStyle: AnyShapeStyle {
+        colors.accent.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.tint)
+    }
+
+    func accentStyle(opacity: Double) -> AnyShapeStyle {
+        colors.accent.map { AnyShapeStyle($0.opacity(opacity)) } ?? AnyShapeStyle(.tint.opacity(opacity))
+    }
+}
+
+extension EnvironmentValues {
+    /// The font the app set with `font(_:)`, as a `UIFont` (iOS 26 and later).
+    var composerAppFont: UIFont? {
+        guard let font, #available(iOS 26.0, *) else { return nil }
+        return font.resolve(in: fontResolutionContext).ctFont as UIFont
+    }
+}
+
 // MARK: - Surfaces
 
 extension View {
@@ -350,15 +391,26 @@ extension View {
         }
     }
 
-    /// Fills the view with the accent colour: tinted glass on iOS 26, a flat fill before.
+    /// Fills the view with a colour, or the app's tint when `nil`: tinted
+    /// glass on iOS 26, a flat fill before.
     @ViewBuilder
-    func composerProminentSurface<S: Shape>(_ surface: ComposerSurface, tint: Color, in shape: S) -> some View {
+    func composerProminentSurface<S: Shape>(_ surface: ComposerSurface, tint: Color?, in shape: S) -> some View {
         if case .glass = surface, #available(iOS 26.0, *) {
             self.background {
-                Color.clear.glassEffect(.regular.tint(tint).interactive(), in: shape)
+                if let tint {
+                    Color.clear.glassEffect(.regular.tint(tint).interactive(), in: shape)
+                } else {
+                    // The tint can't be read as a colour: glass over a tinted fill.
+                    ZStack {
+                        shape.fill(.tint)
+                        Color.clear.glassEffect(.clear.interactive(), in: shape)
+                    }
+                }
             }
-        } else {
+        } else if let tint {
             self.background(tint, in: shape)
+        } else {
+            self.background(.tint, in: shape)
         }
     }
 }

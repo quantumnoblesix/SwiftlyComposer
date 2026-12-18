@@ -126,7 +126,7 @@ public struct ComposerBar: View {
     // MARK: - Body
 
     public var body: some View {
-        let theme = viewModel.theme
+        let theme = viewModel.resolvedTheme
         VStack(spacing: theme.metrics.spacing) {
                 if let suggestion = viewModel.suggestion, let suggestions {
                     suggestions(suggestion)
@@ -217,7 +217,7 @@ public struct ComposerBar: View {
             let lineHeight = viewModel.style.font.lineHeight
             image
                 .font(.system(size: lineHeight * 0.8, weight: .semibold))
-                .foregroundStyle(theme.colors.accent)
+                .foregroundStyle(theme.accentStyle)
                 .frame(width: lineHeight + 4, height: lineHeight)
                 .contentShape(Rectangle())
         }
@@ -393,7 +393,7 @@ struct CircleIcon: View {
         let size = theme.metrics.buttonSize
         image
             .font(.system(size: size * 0.42, weight: .semibold))
-            .foregroundStyle(tint ?? theme.colors.accent)
+            .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? theme.accentStyle)
             .frame(width: size, height: size)
             .composerSurface(theme.surface, in: Circle(), interactive: true)
             .contentShape(Circle())

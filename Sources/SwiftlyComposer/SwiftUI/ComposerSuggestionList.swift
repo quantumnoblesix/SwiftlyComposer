@@ -57,7 +57,7 @@ public struct ComposerSuggestionList: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(theme.colors.onAccent)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(theme.colors.accent)
+                        .background(theme.accentStyle)
                 }
             }
             .frame(width: 32, height: 32)

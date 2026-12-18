@@ -18,6 +18,7 @@ public struct ComposerView: View {
     private let placeholder: String
     private let keyCommands: [ComposerKeyCommand]
     private let pasteHandler: (([NSItemProvider]) -> Void)?
+    @Environment(\.composerAppFont) private var appFont
 
     /// - Parameters:
     ///   - viewModel: The composer's state and commands.
@@ -55,6 +56,9 @@ public struct ComposerView: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
+        }
+        .onChange(of: appFont, initial: true) {
+            viewModel.environmentFont = appFont
         }
     }
 }

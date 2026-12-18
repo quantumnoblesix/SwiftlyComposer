@@ -24,7 +24,7 @@ public struct ComposerFormattingToolbar: View {
     }
 
     public var body: some View {
-        let theme = viewModel.theme
+        let theme = viewModel.resolvedTheme
         HStack(spacing: 2) {
             if let onClose {
                 Button(action: onClose) {
@@ -65,9 +65,9 @@ public struct ComposerFormattingToolbar: View {
             (theme.icons.actions[action] ?? Image(systemName: "questionmark"))
                 .font(.system(size: 16, weight: .medium))
                 .frame(width: 36, height: 34)
-                .foregroundStyle(state == .reversed ? theme.colors.accent : state == .disabled ? theme.colors.disabled : Color.primary)
+                .foregroundStyle(state == .reversed ? theme.accentStyle : state == .disabled ? AnyShapeStyle(theme.colors.disabled) : AnyShapeStyle(Color.primary))
                 .background(
-                    state == .reversed ? theme.colors.accent.opacity(0.18) : .clear,
+                    state == .reversed ? theme.accentStyle(opacity: 0.18) : AnyShapeStyle(Color.clear),
                     in: RoundedRectangle(cornerRadius: 9, style: .continuous)
                 )
                 .contentShape(Rectangle())
@@ -98,7 +98,7 @@ public struct ComposerLinkEditor: View {
     }
 
     public var body: some View {
-        let strings = viewModel.theme.strings
+        let strings = viewModel.resolvedTheme.strings
         NavigationStack {
             Form {
                 TextField(strings.linkURL, text: $url)
