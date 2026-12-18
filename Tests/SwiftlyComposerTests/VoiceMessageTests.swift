@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 import Foundation
+import SwiftUI
 import Testing
 import UIKit
 @testable import SwiftlyComposer
@@ -144,6 +145,26 @@ final class FakeRecorder: VoiceMessageRecorder {
         composer.deleteVoiceRecording()
         #expect(!composer.isVoiceRecordingLocked)
         #expect(composer.voiceState == .idle)
+    }
+
+    @Test func customRecordButtonRendersForBothGestures() {
+        for gesture in [VoiceRecordingGesture.tap, .hold] {
+            let composer = makeComposer()
+            composer.voiceRecorder = FakeRecorder()
+            composer.voiceRecordingGesture = gesture
+            var states: [VoiceRecordButtonState] = []
+            let bar = ComposerBar(viewModel: composer) { _ in }
+                .recordButton { state in
+                    let _ = states.append(state)
+                    Image(systemName: "waveform.circle.fill")
+                }
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 200))
+            window.rootViewController = UIHostingController(rootView: bar)
+            window.isHidden = false
+            window.layoutIfNeeded()
+            #expect(states.first == VoiceRecordButtonState(), "\(gesture)")
+            window.isHidden = true
+        }
     }
 }
 #endif

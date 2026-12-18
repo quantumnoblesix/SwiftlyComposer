@@ -6,6 +6,8 @@ import SwiftUI
 /// (locked) recording.
 struct VoiceHoldButton: View {
     let viewModel: ComposerViewModel
+    /// The app's own look for the button, from ``ComposerBar/recordButton(_:)``.
+    var customLabel: ((VoiceRecordButtonState) -> AnyView)?
 
     @State private var isHolding = false
     @State private var startedAt = Date.distantPast
@@ -24,7 +26,7 @@ struct VoiceHoldButton: View {
         let level = CGFloat(viewModel.voiceLevels.last ?? 0)
 
         ZStack {
-            if isHolding {
+            if isHolding, customLabel == nil {
                 // A ring that breathes with the input level.
                 Circle()
                     .fill(theme.accentStyle(opacity: 0.22))
@@ -34,7 +36,14 @@ struct VoiceHoldButton: View {
                     .transition(.scale(scale: 0.2).combined(with: .opacity))
             }
             Group {
-                if isHolding {
+                if let customLabel {
+                    customLabel(VoiceRecordButtonState(
+                        isHolding: isHolding,
+                        level: viewModel.voiceLevels.last ?? 0,
+                        lockProgress: viewModel.voiceLockProgress,
+                        cancelProgress: viewModel.voiceCancelProgress
+                    ))
+                } else if isHolding {
                     theme.icons.voice
                         .font(.system(size: size * 0.42, weight: .semibold))
                         .foregroundStyle(theme.colors.onAccent)
@@ -44,7 +53,7 @@ struct VoiceHoldButton: View {
                     CircleIcon(image: theme.icons.voice, theme: theme)
                 }
             }
-            .scaleEffect(isHolding ? 1.6 : 1)
+            .scaleEffect(isHolding && customLabel == nil ? 1.6 : 1)
         }
         .frame(width: size, height: size)
         .offset(x: isHolding ? min(0, translation.width) : 0, y: isHolding ? min(0, translation.height) * 0.5 : 0)
