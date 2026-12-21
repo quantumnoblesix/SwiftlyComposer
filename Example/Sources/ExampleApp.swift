@@ -27,6 +27,7 @@ struct ContentView: View {
     @State private var simulatedMicrophone = true
     @State private var waveformShape = VoiceWaveformStyle.Shape.bars
     @State private var showsTypingIndicator = false
+    @State private var unifiedBar = false
     @State private var viewOnce = false
 
     var body: some View {
@@ -88,6 +89,7 @@ struct ContentView: View {
                             Toggle("Maximise", isOn: $composer.isMaximised)
                             Toggle("Return sends", isOn: $returnSends)
                             Toggle("Brand theme", isOn: $usesBrandTheme)
+                            Toggle("One capsule (WhatsApp style)", isOn: $unifiedBar)
                             Toggle("50-character limit", isOn: $hasCharacterLimit)
                             Picker("+ button", selection: $attachmentPlacement) {
                                 ForEach(AttachmentPlacementOption.allCases) { Text($0.rawValue).tag($0) }
@@ -111,8 +113,10 @@ struct ContentView: View {
                 .onChange(of: waveformShape) { composer.theme.waveform = .preset(waveformShape) }
                 .onChange(of: returnSends) { composer.returnKeyBehavior = returnSends ? .send : .newline }
                 .onChange(of: hasCharacterLimit) { composer.characterLimit = hasCharacterLimit ? 50 : nil }
+                .onChange(of: unifiedBar) { composer.theme.barStyle = unifiedBar ? .unified : .separated }
                 .onChange(of: usesBrandTheme) {
                     composer.theme = usesBrandTheme ? .brand : .standard
+                    composer.theme.barStyle = unifiedBar ? .unified : .separated
                     composer.mentionRenderer = usesBrandTheme
                         ? PillMentionRenderer(appearance: .text(prefix: "@"))
                         : PillMentionRenderer()

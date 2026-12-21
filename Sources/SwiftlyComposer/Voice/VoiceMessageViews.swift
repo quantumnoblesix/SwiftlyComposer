@@ -42,7 +42,7 @@ struct VoiceSessionView: View {
 
     var body: some View {
         let theme = viewModel.resolvedTheme
-        VStack(spacing: theme.metrics.spacing + 4) {
+        VStack(spacing: theme.isUnified ? 2 : theme.metrics.spacing + 4) {
             capsule(theme: theme)
             HStack(spacing: 0) {
                 Button { viewModel.deleteVoiceRecording() } label: {
@@ -79,11 +79,11 @@ struct VoiceSessionView: View {
                 capsuleAccessory()
             }
         }
-        .padding(.horizontal, 16)
-        .frame(height: theme.metrics.buttonSize * 1.3)
-        .composerSurface(theme.surface, in: Capsule())
+        .padding(.horizontal, theme.isUnified ? 10 : 16)
+        .frame(height: theme.metrics.buttonSize * (theme.isUnified ? 1.1 : 1.3))
+        .composerSurface(theme.partSurface, in: Capsule())
         .overlay {
-            if let border = theme.colors.fieldBorder {
+            if let border = theme.colors.fieldBorder, !theme.isUnified {
                 Capsule().strokeBorder(border, lineWidth: 0.5)
             }
         }

@@ -76,6 +76,7 @@ var body: some View {
 
 - ``ComposerTheme``
 - ``ComposerSurface``
+- ``ComposerBarStyle``
 - ``ComposerStrings``
 - ``ComposerStyle``
 - ``BlockStyle``

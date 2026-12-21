@@ -30,6 +30,8 @@ public struct ComposerTheme {
     public var surface: ComposerSurface
     /// How voice-message waveforms are drawn.
     public var waveform: VoiceWaveformStyle
+    /// Whether the buttons and the field each have their own surface, or share one.
+    public var barStyle: ComposerBarStyle
 
     public init(
         text: ComposerStyle = ComposerStyle(),
@@ -39,7 +41,8 @@ public struct ComposerTheme {
         icons: Icons = Icons(),
         strings: ComposerStrings = ComposerStrings(),
         surface: ComposerSurface = .glass,
-        waveform: VoiceWaveformStyle = .bars
+        waveform: VoiceWaveformStyle = .bars,
+        barStyle: ComposerBarStyle = .separated
     ) {
         self.text = text
         self.colors = colors
@@ -49,6 +52,7 @@ public struct ComposerTheme {
         self.strings = strings
         self.surface = surface
         self.waveform = waveform
+        self.barStyle = barStyle
     }
 
     /// System fonts and colours, with Liquid Glass on iOS 26 and later.
@@ -172,19 +176,28 @@ public struct ComposerTheme {
         public var spacing: CGFloat
         /// Space around the whole bar.
         public var barPadding: EdgeInsets
+        /// Corner radius of the shared surface in ``ComposerBarStyle/unified``;
+        /// a single line is never rounder than a capsule.
+        public var containerCornerRadius: CGFloat
+        /// Space between the shared surface's edge and its buttons in ``ComposerBarStyle/unified``.
+        public var containerPadding: EdgeInsets
 
         public init(
             fieldCornerRadius: CGFloat = 20,
             fieldPadding: EdgeInsets = EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14),
             buttonSize: CGFloat = 38,
             spacing: CGFloat = 8,
-            barPadding: EdgeInsets = EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
+            barPadding: EdgeInsets = EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12),
+            containerCornerRadius: CGFloat = 26,
+            containerPadding: EdgeInsets = EdgeInsets(top: 5, leading: 5, bottom: 5, trailing: 5)
         ) {
             self.fieldCornerRadius = fieldCornerRadius
             self.fieldPadding = fieldPadding
             self.buttonSize = buttonSize
             self.spacing = spacing
             self.barPadding = barPadding
+            self.containerCornerRadius = containerCornerRadius
+            self.containerPadding = containerPadding
         }
     }
 
@@ -272,6 +285,15 @@ public struct ComposerTheme {
             .redo: Image(systemName: "arrow.uturn.forward"),
         ]
     }
+}
+
+/// How the parts of ``ComposerBar`` sit on their surfaces.
+public enum ComposerBarStyle: Hashable, Sendable {
+    /// Each part on its own surface: round buttons beside the field (the default).
+    case separated
+    /// One surface around the whole bar, like WhatsApp: the buttons and the
+    /// field sit flat inside it.
+    case unified
 }
 
 /// How the composer's field, buttons and toolbar are filled.
@@ -378,6 +400,11 @@ extension ComposerTheme {
         colors.accent.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.tint)
     }
 
+    var isUnified: Bool { barStyle == .unified }
+
+    /// The surface of a part inside the bar: its own, or none when the bar shares one.
+    var partSurface: ComposerSurface? { isUnified ? nil : surface }
+
     func accentStyle(opacity: Double) -> AnyShapeStyle {
         colors.accent.map { AnyShapeStyle($0.opacity(opacity)) } ?? AnyShapeStyle(.tint.opacity(opacity))
     }
@@ -414,6 +441,34 @@ extension View {
             self.background(material, in: shape)
         case .solid(let color):
             self.background(color, in: shape)
+        }
+    }
+
+    /// Fills the view with a composer surface in `shape`, or leaves it bare when `nil`.
+    @ViewBuilder
+    func composerSurface<S: Shape>(_ surface: ComposerSurface?, in shape: S, interactive: Bool = false) -> some View {
+        if let surface {
+            composerSurface(surface, in: shape, interactive: interactive)
+        } else {
+            self
+        }
+    }
+
+    /// The shared surface of ``ComposerBarStyle/unified`` around `self`; nothing in the separated style.
+    @ViewBuilder
+    func composerContainer(_ theme: ComposerTheme) -> some View {
+        if theme.isUnified {
+            let shape = RoundedRectangle(cornerRadius: theme.metrics.containerCornerRadius, style: .continuous)
+            self
+                .padding(theme.metrics.containerPadding)
+                .composerSurface(theme.surface, in: shape)
+                .overlay {
+                    if let border = theme.colors.fieldBorder {
+                        shape.strokeBorder(border, lineWidth: 0.5)
+                    }
+                }
+        } else {
+            self
         }
     }
 

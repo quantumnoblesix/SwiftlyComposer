@@ -285,6 +285,7 @@ public struct ComposerBar: View {
                         capsuleAccessory: voiceRecordingAccessory,
                         sendButton: { sendButton(for: $0, theme: theme) }
                     )
+                    .composerContainer(theme)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 } else {
                     HStack(alignment: .bottom, spacing: theme.metrics.spacing) {
@@ -299,6 +300,7 @@ public struct ComposerBar: View {
                         }
                         trailingButton(theme: theme)
                     }
+                    .composerContainer(theme)
                     .transition(.opacity)
                 }
                 if viewModel.isFormattingToolbarVisible, !viewModel.isPlainTextMode {
@@ -484,10 +486,10 @@ public struct ComposerBar: View {
                 }
             }
         }
-        .padding(theme.metrics.fieldPadding)
-        .composerSurface(theme.surface, in: RoundedRectangle(cornerRadius: theme.metrics.fieldCornerRadius, style: .continuous))
+        .padding(fieldPadding(theme))
+        .composerSurface(theme.partSurface, in: RoundedRectangle(cornerRadius: theme.metrics.fieldCornerRadius, style: .continuous))
         .overlay {
-            if let border = theme.colors.fieldBorder {
+            if let border = theme.colors.fieldBorder, !theme.isUnified {
                 RoundedRectangle(cornerRadius: theme.metrics.fieldCornerRadius, style: .continuous)
                     .strokeBorder(border, lineWidth: 0.5)
             }
@@ -510,6 +512,16 @@ public struct ComposerBar: View {
                 }
             }
         }
+    }
+
+    /// Inside the shared surface the field needs little side padding: the buttons give it room.
+    private func fieldPadding(_ theme: ComposerTheme) -> EdgeInsets {
+        var padding = theme.metrics.fieldPadding
+        if theme.isUnified {
+            padding.leading = 4
+            padding.trailing = 4
+        }
+        return padding
     }
 
     private func isShown(_ accessory: Accessory) -> Bool {
@@ -703,7 +715,7 @@ struct CircleIcon: View {
             .font(.system(size: size * 0.42, weight: .semibold))
             .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? theme.accentStyle)
             .frame(width: size, height: size)
-            .composerSurface(theme.surface, in: Circle(), interactive: true)
+            .composerSurface(theme.partSurface, in: Circle(), interactive: true)
             .contentShape(Circle())
     }
 }
