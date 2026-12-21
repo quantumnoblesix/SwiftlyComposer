@@ -71,6 +71,17 @@ public final class ComposerViewModel {
         didSet { sync.rerender() }
     }
 
+    /// How links are recognised as mentions when content is loaded or pasted, in
+    /// order. ``MentionRule/defaults`` (Matrix permalinks) unless set; append your own
+    /// rules to keep them, or replace the list. Setting it replaces ``mentionDetector``.
+    ///
+    /// ```swift
+    /// composer.mentionRules.append(.urlPrefix("https://chat.example.com/u/", kind: .user))
+    /// ```
+    public var mentionRules: [MentionRule] = MentionRule.defaults {
+        didSet { mentionDetector = MentionRules(mentionRules) }
+    }
+
     /// Turns permalinks into mentions when content is loaded.
     public var mentionDetector: (any MentionDetector)? {
         get { model.mentionDetector }
@@ -198,7 +209,7 @@ public final class ComposerViewModel {
     /// Who the content mentions, for `m.mentions`.
     public var mentionsState: MentionsState {
         isPlainTextMode
-            ? Document(markdown: plainText, mentionDetector: model.mentionDetector).mentionsState
+            ? Document(markdown: plainText, mentionDetector: model.mentionDetector).mentionsState(using: model.mentionDetector)
             : model.mentionsState
     }
 

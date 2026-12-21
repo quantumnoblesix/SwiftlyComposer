@@ -237,3 +237,61 @@ private let alice = Mention(kind: .user, url: "https://matrix.to/#/@alice:x.org"
         #expect(composer.mentionsState.userIDs == ["@alice:example.org"])
     }
 }
+
+@Suite struct MentionRulesTests {
+    private func mentions(in document: Document) -> [Mention] {
+        document.paragraphs.flatMap { paragraph in
+            paragraph.inlines.compactMap { inline -> Mention? in
+                if case .mention(let mention) = inline { return mention }
+                return nil
+            }
+        }
+    }
+
+    @Test func defaultsRecogniseMatrixPermalinksOnly() {
+        let rules = MentionRules()
+        #expect(rules.mentionMatch(forURL: "https://matrix.to/#/@alice:x.org") == MentionMatch(kind: .user, id: "@alice:x.org"))
+        #expect(rules.mentionMatch(forURL: "https://matrix.to/#/#room:x.org") == MentionMatch(kind: .room, id: "#room:x.org"))
+        #expect(rules.mentionKind(forURL: "https://matrix.to/#/#room:x.org/$event") == nil)
+        #expect(rules.mentionKind(forURL: "https://chat.example.com/u/alice") == nil)
+    }
+
+    @Test func prefixAndPatternRules() {
+        let rules = MentionRules(MentionRule.defaults + [
+            .urlPrefix("https://chat.example.com/u/", kind: .user),
+            .urlPattern(#"^myapp://room/([a-z0-9]+)$"#, kind: .room),
+            .urlPattern(#"^myapp://everyone$"#, kind: .user),
+        ])
+        #expect(rules.mentionMatch(forURL: "https://chat.example.com/u/alice%20b") == MentionMatch(kind: .user, id: "alice b"))
+        #expect(rules.mentionMatch(forURL: "https://chat.example.com/u/") == nil)
+        #expect(rules.mentionMatch(forURL: "myapp://room/general") == MentionMatch(kind: .room, id: "general"))
+        #expect(rules.mentionMatch(forURL: "myapp://room/General!") == nil)
+        #expect(rules.mentionMatch(forURL: "myapp://everyone") == MentionMatch(kind: .user, id: nil))
+        // Defaults still apply.
+        #expect(rules.mentionKind(forURL: "https://matrix.to/#/@bob:x.org") == .user)
+    }
+
+    @Test func invalidPatternMatchesNothing() {
+        #expect(MentionRule.urlPattern("([", kind: .user).match(url: "([") == nil)
+    }
+
+    @Test func customRuleConvertsLinksAndReportsIDs() {
+        let rules = MentionRules([
+            MentionRule { url in url.hasPrefix("app://") ? MentionMatch(kind: .user, id: String(url.dropFirst(6))) : nil },
+        ])
+        let document = Document(
+            html: #"Hi <a href="app://alice">Alice</a> and <a href="https://matrix.to/#/@bob:x.org">Bob</a>"#,
+            mentionDetector: rules
+        )
+        #expect(mentions(in: document).map(\.displayText) == ["Alice"])
+        #expect(document.mentionsState(using: rules).userIDs == ["alice"])
+    }
+
+    @Test func modelUsesItsRulesForMentionsState() {
+        var model = ComposerModel()
+        model.mentionDetector = MentionRules(MentionRule.defaults + [.urlPrefix("https://chat.example.com/u/", kind: .user)])
+        _ = model.setContent(html: #"<a href="https://chat.example.com/u/carol">Carol</a> <a href="https://matrix.to/#/!r:x.org">Room</a>"#)
+        #expect(model.mentionsState.userIDs == ["carol"])
+        #expect(model.mentionsState.roomIDs == ["!r:x.org"])
+    }
+}
