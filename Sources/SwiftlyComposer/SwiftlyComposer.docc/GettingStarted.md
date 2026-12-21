@@ -146,8 +146,8 @@ ComposerTheme.default = theme
 
 ``ComposerTheme/barStyle`` chooses how the parts sit: `.separated` (the default) gives the
 field and each button its own surface; `.unified` puts the whole bar in one glass capsule with
-the buttons and the field flat inside it, like WhatsApp. Long text then uses the capsule's full
-width: the buttons float over its bottom corners and the line being typed runs between them:
+the buttons and the field flat inside it, like WhatsApp. Text that wraps takes the capsule's full
+width, with every line above the buttons, which line its bottom edge:
 
 ```swift
 ComposerTheme.default.barStyle = .unified

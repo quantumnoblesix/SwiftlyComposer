@@ -300,33 +300,18 @@ import UIKit
 
     // MARK: Long text in the unified style
 
-    @Test func shortLastLineRunsBetweenCornerButtons() throws {
+    @Test func buttonRowKeepsRoomBelowTheText() {
         let composer = makeComposer(width: 320)
         composer.textView.insertText("Non so cosa dire non ho voglia neanche io adesso ok")
-        composer.setCornerButtons(.init(leading: 40, trailing: 80))
-        let paths = composer.textView.textContainer.exclusionPaths.map(\.bounds)
-        #expect(paths.count == 2)
-        #expect(composer.textView.textContainerInset.bottom == 0)
-        // The room sits on the last line, at both corners.
-        let lastLine = try #require(paths.first)
-        #expect(lastLine.minX == 0 && lastLine.width == 40)
-        #expect(lastLine.minY > 0)
-        #expect(paths[1].maxX == 320)
-        composer.setCornerButtons(nil)
-        #expect(composer.textView.textContainer.exclusionPaths.isEmpty)
-    }
-
-    @Test func longLastLineGivesTheButtonsTheirOwnLine() {
-        let composer = makeComposer(width: 320)
-        composer.textView.insertText("Non so cosa dire non ho voglia neanche io")
         let before = composer.textView.sizeThatFits(CGSize(width: 320, height: 1000)).height
-        composer.setCornerButtons(.init(leading: 40, trailing: 80))
-        #expect(composer.textView.textContainer.exclusionPaths.isEmpty)
-        #expect(composer.textView.textContainerInset.bottom > 0)
-        #expect(composer.textView.sizeThatFits(CGSize(width: 320, height: 1000)).height > before)
+        composer.setBottomButtonRow(30)
+        #expect(composer.textView.textContainerInset.bottom == 30)
+        #expect(composer.textView.sizeThatFits(CGSize(width: 320, height: 1000)).height == before + 30)
+        composer.setBottomButtonRow(0)
+        #expect(composer.textView.textContainerInset.bottom == 0)
     }
 
-    @Test func unifiedBarFlowsLongTextAroundItsButtons() async throws {
+    @Test func unifiedBarKeepsLongTextAboveItsButtons() async throws {
         let composer = ComposerViewModel()
         composer.theme.barStyle = .unified
         composer.voiceRecorder = FakeRecorder()
@@ -344,19 +329,18 @@ import UIKit
         composer.focus()
         composer.textView.insertText("Hi")
         await settle()
-        #expect(composer.textView.cornerButtons == nil)
+        #expect(composer.textView.bottomButtonRow == 0)
 
         composer.textView.insertText(" there, this is a message long enough to wrap beside the buttons")
         await settle()
-        let corners = try #require(composer.textView.cornerButtons)
-        #expect(corners.leading > 0 && corners.trailing > 0)
+        #expect(composer.textView.bottomButtonRow > 0)
         // The field is as tall as its text with the room for the buttons.
         let needed = composer.textView.sizeThatFits(CGSize(width: composer.textView.bounds.width, height: 1000)).height
         #expect(abs(composer.textView.bounds.height - needed) < 1)
 
         composer.clear()
         await settle()
-        #expect(composer.textView.cornerButtons == nil)
+        #expect(composer.textView.bottomButtonRow == 0)
     }
 
     @Test func separatedBarNeverFlowsAroundButtons() async {
@@ -371,7 +355,7 @@ import UIKit
             window.layoutIfNeeded()
             try? await Task.sleep(for: .milliseconds(30))
         }
-        #expect(composer.textView.cornerButtons == nil)
+        #expect(composer.textView.bottomButtonRow == 0)
     }
 }
 #endif

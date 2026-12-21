@@ -160,7 +160,7 @@ public final class ComposerViewModel {
     /// The measured height of the content, which drives the view's size.
     var contentHeight: CGFloat = 0
     /// Bumped when the text's layout changes without its height changing in
-    /// ``contentHeight``'s terms (the room for corner buttons), so the view measures again.
+    /// ``contentHeight``'s terms (the room for the button row), so the view measures again.
     var layoutRevision = 0
 
     public init(
@@ -181,10 +181,6 @@ public final class ComposerViewModel {
         textView.handler = sync
         textView.formatTitles = theme.strings.formatMenuTitles
         textView.returnKeyBehavior = returnKeyBehavior
-        textView.cornerExclusionsDidChange = { [weak self] in
-            self?.layoutRevision &+= 1
-            self?.sync.updateContentHeight()
-        }
         sync.render(model.setContent(Document()))
     }
 
@@ -373,7 +369,7 @@ public final class ComposerViewModel {
     /// The height for a width: the content's height between ``minHeight`` and
     /// ``maxCompressedHeight``, or ``maxExpandedHeight`` when maximised.
     /// How tall the text is at `width`, measured apart from the text view (so without
-    /// the room kept for corner buttons).
+    /// the room kept for the button row).
     func textHeight(forWidth width: CGFloat) -> CGFloat {
         guard width > 0 else { return 0 }
         let bounds = textView.attributedText.boundingRect(
@@ -384,10 +380,10 @@ public final class ComposerViewModel {
         return ceil(bounds.height)
     }
 
-    /// Room for the bar's buttons over the text's bottom corners, or `nil` when they sit beside it.
-    func setCornerButtons(_ corners: ComposerTextView.CornerButtons?) {
-        guard textView.cornerButtons != corners else { return }
-        textView.cornerButtons = corners
+    /// Room kept below the text for the bar's buttons, or 0 when they sit beside it.
+    func setBottomButtonRow(_ height: CGFloat) {
+        guard textView.bottomButtonRow != height else { return }
+        textView.bottomButtonRow = height
         layoutRevision &+= 1
         sync.updateContentHeight()
     }

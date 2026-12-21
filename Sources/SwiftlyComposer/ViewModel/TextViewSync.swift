@@ -150,7 +150,6 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
     func updateContentHeight() {
         let width = textView.bounds.width
         guard width > 0 else { return }
-        if textView.cornerButtons != nil { textView.updateCornerExclusions() }
         let height = textView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
         if abs(viewModel.contentHeight - height) > 0.5 {
             viewModel.contentHeight = height
