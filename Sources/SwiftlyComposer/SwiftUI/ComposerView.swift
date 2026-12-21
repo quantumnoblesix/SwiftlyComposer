@@ -45,6 +45,7 @@ public struct ComposerView: View {
             keyCommands: keyCommands,
             pasteHandler: pasteHandler,
             contentHeight: viewModel.contentHeight,
+            layoutRevision: viewModel.layoutRevision,
             isMaximised: viewModel.isMaximised
         )
         .overlay(alignment: .topLeading) {
@@ -70,6 +71,7 @@ private struct ComposerTextViewRepresentable: UIViewRepresentable {
     let pasteHandler: (([NSItemProvider]) -> Void)?
     // Passed so that SwiftUI measures the view again when they change.
     let contentHeight: CGFloat
+    let layoutRevision: Int
     let isMaximised: Bool
 
     func makeUIView(context: Context) -> ComposerTextView {

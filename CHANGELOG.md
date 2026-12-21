@@ -31,7 +31,7 @@ All notable changes to this project are documented here. The project follows
 - `ComposerTheme`: colours, fonts (custom fonts that scale with Dynamic Type), icons, metrics, strings and surface.
 - Mention pills as capsules or as styled text (`PillMentionRenderer(appearance:)`).
 - The composer follows the app by default: buttons use the SwiftUI `tint(_:)` (the accent colour unless changed; `colors.accent` is now optional), and on iOS 26 and later the text and chrome use the font set with `font(_:)` unless the theme chooses one.
-- `ComposerTheme.barStyle`: `.separated` (each part on its own surface, the default) or `.unified` (one glass capsule around the whole bar with the buttons and field flat inside, like WhatsApp; the recording view too). `Metrics.containerCornerRadius` and `containerPadding` shape it.
+- `ComposerTheme.barStyle`: `.separated` (each part on its own surface, the default) or `.unified` (one glass capsule around the whole bar with the buttons and field flat inside, like WhatsApp; the recording view too). When text wraps, it uses the capsule's full width: the buttons float over the bottom corners and the line being typed runs between them. `Metrics.containerCornerRadius` and `containerPadding` shape it.
 - `ComposerTheme.default`: set once at launch to style every composer created without a theme.
 
 ### Example app

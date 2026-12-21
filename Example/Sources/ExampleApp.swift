@@ -27,7 +27,7 @@ struct ContentView: View {
     @State private var simulatedMicrophone = true
     @State private var waveformShape = VoiceWaveformStyle.Shape.bars
     @State private var showsTypingIndicator = false
-    @State private var unifiedBar = false
+    @AppStorage("unifiedBar") private var unifiedBar = false
     @State private var viewOnce = false
 
     var body: some View {
@@ -78,6 +78,7 @@ struct ContentView: View {
                 }
                 .onAppear {
                     composer.textView.accessibilityIdentifier = "composer"
+                    composer.theme.barStyle = unifiedBar ? .unified : .separated
                     composer.voiceRecorder = simulatedMicrophone ? SimulatedRecorder() : AudioRecorder()
                 }
                 .navigationTitle("SwiftlyComposer")

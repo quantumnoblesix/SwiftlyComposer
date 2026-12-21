@@ -159,6 +159,9 @@ public final class ComposerViewModel {
 
     /// The measured height of the content, which drives the view's size.
     var contentHeight: CGFloat = 0
+    /// Bumped when the text's layout changes without its height changing in
+    /// ``contentHeight``'s terms (the room for corner buttons), so the view measures again.
+    var layoutRevision = 0
 
     public init(
         theme: ComposerTheme = .default,
@@ -178,6 +181,10 @@ public final class ComposerViewModel {
         textView.handler = sync
         textView.formatTitles = theme.strings.formatMenuTitles
         textView.returnKeyBehavior = returnKeyBehavior
+        textView.cornerExclusionsDidChange = { [weak self] in
+            self?.layoutRevision &+= 1
+            self?.sync.updateContentHeight()
+        }
         sync.render(model.setContent(Document()))
     }
 
@@ -365,6 +372,26 @@ public final class ComposerViewModel {
 
     /// The height for a width: the content's height between ``minHeight`` and
     /// ``maxCompressedHeight``, or ``maxExpandedHeight`` when maximised.
+    /// How tall the text is at `width`, measured apart from the text view (so without
+    /// the room kept for corner buttons).
+    func textHeight(forWidth width: CGFloat) -> CGFloat {
+        guard width > 0 else { return 0 }
+        let bounds = textView.attributedText.boundingRect(
+            with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            context: nil
+        )
+        return ceil(bounds.height)
+    }
+
+    /// Room for the bar's buttons over the text's bottom corners, or `nil` when they sit beside it.
+    func setCornerButtons(_ corners: ComposerTextView.CornerButtons?) {
+        guard textView.cornerButtons != corners else { return }
+        textView.cornerButtons = corners
+        layoutRevision &+= 1
+        sync.updateContentHeight()
+    }
+
     func height(forWidth width: CGFloat) -> CGFloat {
         if isMaximised { return maxExpandedHeight }
         let fitting = textView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
