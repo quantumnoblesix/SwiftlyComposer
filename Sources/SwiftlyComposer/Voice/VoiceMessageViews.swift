@@ -20,6 +20,8 @@ struct VoiceRecordingRow: View {
             Text(elapsed)
                 .font(theme.fonts.timer)
                 .foregroundStyle(.primary)
+                .contentTransition(.numericText())
+                .animation(.snappy, value: elapsed)
             Spacer(minLength: 0)
             SlideToCancelLabel(progress: viewModel.voiceCancelProgress, theme: theme)
             Spacer(minLength: 0)
@@ -39,6 +41,10 @@ struct VoiceSessionView: View {
     var customWaveform: ((VoiceWaveformContext) -> AnyView)?
     var capsuleAccessory: (() -> AnyView)?
     let sendButton: (ComposerSendButton.Configuration) -> AnyView
+    /// Shared with the bar, so the field and its buttons turn into the capsule and these buttons.
+    var morph: Namespace.ID?
+    /// The capsule's content fades in once its surface has started to morph.
+    @State private var isContentShown = false
 
     var body: some View {
         let theme = viewModel.resolvedTheme
@@ -50,14 +56,17 @@ struct VoiceSessionView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(theme.strings.deleteRecording)
+                .composerMorph(.leading, in: morph)
                 Spacer(minLength: 0)
                 centerButton(theme: theme)
                 Spacer(minLength: 0)
                 sendButton(ComposerSendButton.Configuration(isEnabled: true, isEditing: false) {
                     Task { await viewModel.stopAndSendVoiceRecording() }
                 })
+                .composerMorph(.trailing, in: morph)
             }
         }
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: viewModel.voiceState)
     }
 
     @ViewBuilder
@@ -69,6 +78,8 @@ struct VoiceSessionView: View {
                 Text(elapsed)
                     .font(theme.fonts.timer)
                     .foregroundStyle(.primary)
+                    .contentTransition(.numericText())
+                    .animation(.snappy, value: elapsed)
                     .accessibilityLabel(theme.strings.recordVoice)
                     .accessibilityValue(elapsed)
                 waveform(levels: viewModel.voiceLevels, progress: nil, seek: nil, theme: theme)
@@ -79,9 +90,14 @@ struct VoiceSessionView: View {
                 capsuleAccessory()
             }
         }
+        .opacity(isContentShown ? 1 : 0)
+        .scaleEffect(isContentShown ? 1 : 0.94, anchor: .leading)
+        .onAppear {
+            withAnimation(.easeOut(duration: 0.28).delay(0.14)) { isContentShown = true }
+        }
         .padding(.horizontal, theme.isUnified ? 10 : 16)
         .frame(height: theme.metrics.buttonSize * (theme.isUnified ? 1.1 : 1.3))
-        .composerSurface(theme.partSurface, in: Capsule())
+        .composerMorphingSurface(theme.partSurface, in: Capsule(), id: .surface, namespace: morph)
         .overlay {
             if let border = theme.colors.fieldBorder, !theme.isUnified {
                 Capsule().strokeBorder(border, lineWidth: 0.5)
@@ -97,6 +113,7 @@ struct VoiceSessionView: View {
         } label: {
             (player.isPlaying ? theme.icons.pause : theme.icons.play)
                 .font(.system(size: 17, weight: .semibold))
+                .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(theme.accentStyle)
                 .frame(width: 28, height: 28)
                 .contentShape(Rectangle())

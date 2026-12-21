@@ -131,6 +131,7 @@ extension ComposerViewModel {
     public func lockVoiceRecording() {
         guard voiceState == .recording, !isVoiceRecordingLocked else { return }
         isVoiceRecordingLocked = true
+        isVoiceHoldShown = false
         voiceCancelProgress = 0
         voiceLockProgress = 0
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -160,6 +161,7 @@ extension ComposerViewModel {
 
     private func resetVoiceRecording() {
         isVoiceRecordingLocked = false
+        isVoiceHoldShown = false
         voiceCancelProgress = 0
         voiceLockProgress = 0
         voiceState = .idle

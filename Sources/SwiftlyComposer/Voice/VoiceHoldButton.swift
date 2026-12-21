@@ -16,6 +16,11 @@ struct VoiceHoldButton: View {
     @State private var isDragFinished = false
     /// A tap ended before recording could start (e.g. during the permission prompt): lock once it starts.
     @State private var locksWhenStarted = false
+    /// Shows the hold controls once the press outlasts a tap.
+    @State private var holdTimer: Task<Void, Never>?
+
+    /// Shorter presses are taps, which record hands-free.
+    static let tapDuration: TimeInterval = 0.35
 
     static let cancelDistance: CGFloat = 120
     static let lockDistance: CGFloat = 70
@@ -24,9 +29,11 @@ struct VoiceHoldButton: View {
         let theme = viewModel.resolvedTheme
         let size = theme.metrics.buttonSize
         let level = CGFloat(viewModel.voiceLevels.last ?? 0)
+        // The hold look waits until the press is longer than a tap.
+        let showsHold = isHolding && viewModel.isVoiceHoldShown
 
         ZStack {
-            if isHolding, customLabel == nil {
+            if showsHold, customLabel == nil {
                 // A ring that breathes with the input level.
                 Circle()
                     .fill(theme.accentStyle(opacity: 0.22))
@@ -38,12 +45,12 @@ struct VoiceHoldButton: View {
             Group {
                 if let customLabel {
                     customLabel(VoiceRecordButtonState(
-                        isHolding: isHolding,
+                        isHolding: showsHold,
                         level: viewModel.voiceLevels.last ?? 0,
                         lockProgress: viewModel.voiceLockProgress,
                         cancelProgress: viewModel.voiceCancelProgress
                     ))
-                } else if isHolding {
+                } else if showsHold {
                     theme.icons.voice
                         .font(.system(size: size * 0.42, weight: .semibold))
                         .foregroundStyle(theme.colors.onAccent)
@@ -53,18 +60,18 @@ struct VoiceHoldButton: View {
                     CircleIcon(image: theme.icons.voice, theme: theme)
                 }
             }
-            .scaleEffect(isHolding && customLabel == nil ? 1.6 : 1)
+            .scaleEffect(showsHold && customLabel == nil ? 1.6 : 1)
         }
         .frame(width: size, height: size)
-        .offset(x: isHolding ? min(0, translation.width) : 0, y: isHolding ? min(0, translation.height) * 0.5 : 0)
+        .offset(x: showsHold ? min(0, translation.width) : 0, y: showsHold ? min(0, translation.height) * 0.5 : 0)
         .overlay(alignment: .top) {
-            if isHolding {
+            if showsHold {
                 LockIndicator(progress: viewModel.voiceLockProgress, theme: theme)
                     .alignmentGuide(.top) { $0[.bottom] + size * 0.9 }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(.spring(response: 0.3, dampingFraction: 0.65), value: isHolding)
+        .animation(.spring(response: 0.3, dampingFraction: 0.65), value: showsHold)
         .contentShape(Circle())
         .gesture(holdGesture)
         .accessibilityElement()
@@ -88,6 +95,10 @@ struct VoiceHoldButton: View {
                 }
                 guard isHolding else { return }
                 translation = value.translation
+                // Sliding before the tap time is up is a hold, too.
+                if !viewModel.isVoiceHoldShown, hypot(value.translation.width, value.translation.height) > 12 {
+                    showHold()
+                }
                 viewModel.voiceCancelProgress = min(1, max(0, -value.translation.width / Self.cancelDistance))
                 viewModel.voiceLockProgress = min(1, max(0, -value.translation.height / Self.lockDistance))
                 if viewModel.voiceCancelProgress >= 1 {
@@ -101,7 +112,9 @@ struct VoiceHoldButton: View {
                 guard isHolding else { return }
                 isHolding = false
                 translation = .zero
-                if Date.now.timeIntervalSince(startedAt) < 0.35 {
+                let wasShown = viewModel.isVoiceHoldShown
+                hideHold()
+                if !wasShown, Date.now.timeIntervalSince(startedAt) < Self.tapDuration {
                     // A tap: keep recording hands-free.
                     if viewModel.voiceState == .recording {
                         viewModel.lockVoiceRecording()
@@ -114,10 +127,24 @@ struct VoiceHoldButton: View {
             }
     }
 
+    private func showHold() {
+        holdTimer?.cancel()
+        viewModel.isVoiceHoldShown = true
+    }
+
+    private func hideHold() {
+        holdTimer?.cancel()
+        viewModel.isVoiceHoldShown = false
+    }
+
     private func begin() {
         isHolding = true
         startedAt = .now
         translation = .zero
+        holdTimer = Task {
+            try? await Task.sleep(for: .seconds(Self.tapDuration))
+            if !Task.isCancelled, isHolding { viewModel.isVoiceHoldShown = true }
+        }
         Task {
             await viewModel.startVoiceRecording()
             if locksWhenStarted {
@@ -131,6 +158,7 @@ struct VoiceHoldButton: View {
     }
 
     private func cancel() {
+        hideHold()
         isHolding = false
         isDragFinished = true
         translation = .zero
@@ -139,6 +167,7 @@ struct VoiceHoldButton: View {
     }
 
     private func lock() {
+        hideHold()
         isHolding = false
         isDragFinished = true
         translation = .zero

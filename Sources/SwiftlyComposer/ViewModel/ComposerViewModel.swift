@@ -140,6 +140,9 @@ public final class ComposerViewModel {
     public var voiceRecordingGesture: VoiceRecordingGesture = .hold
     /// Whether a held recording was locked to continue hands-free.
     public internal(set) var isVoiceRecordingLocked = false
+    /// Whether the microphone has been held longer than a tap, so the hold controls
+    /// show (a tap records hands-free without them flashing first).
+    var isVoiceHoldShown = false
     /// While holding to record: how far the finger moved towards cancelling (0–1) and locking (0–1).
     var voiceCancelProgress: CGFloat = 0
     var voiceLockProgress: CGFloat = 0
