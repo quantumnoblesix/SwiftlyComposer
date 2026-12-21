@@ -51,19 +51,7 @@ public struct ComposerBar: View {
     @State private var suggestionItems: [ComposerSuggestionItem] = []
     /// The text's width while the buttons sit beside it, to tell when it wraps.
     @State private var besideButtonsTextWidth: CGFloat = 0
-    /// Widths of the button groups over the text's bottom corners.
-    @State private var cornerWidths = CornerWidths()
 
-    private struct CornerWidths: Equatable {
-        var leading: CGFloat = 0
-        var trailing: CGFloat = 0
-    }
-
-    private struct CornerKey: Equatable {
-        let isWide: Bool
-        let leading: CGFloat
-        let trailing: CGFloat
-    }
     @State private var isPhotoPickerPresented = false
     @State private var photoSelection: [PhotosPickerItem] = []
     @State private var isFileImporterPresented = false
@@ -317,14 +305,13 @@ public struct ComposerBar: View {
                     }
                     .overlay(alignment: .bottom) {
                         if isWide {
-                            // Long text in the shared surface: the buttons float over the bottom
-                            // corners and the text flows around them, using the full width above.
+                            // Long text in the shared surface: it takes the full width, and the
+                            // buttons line the bottom edge in room kept below the text.
                             HStack(alignment: .bottom, spacing: theme.metrics.spacing) {
                                 HStack(alignment: .center, spacing: theme.metrics.spacing) {
                                     leadingButtons(theme: theme)
                                     fieldAccessory(.leading)
                                 }
-                                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cornerWidths.leading = $0 }
                                 Spacer(minLength: 0)
                                 HStack(alignment: .center, spacing: theme.metrics.spacing) {
                                     fieldAccessory(.trailing)
@@ -333,14 +320,13 @@ public struct ComposerBar: View {
                                     }
                                     trailingButtons(theme: theme)
                                 }
-                                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cornerWidths.trailing = $0 }
                             }
                             .transition(.opacity)
                         }
                     }
                     .composerContainer(theme)
-                    .onChange(of: CornerKey(isWide: isWide, leading: cornerWidths.leading, trailing: cornerWidths.trailing), initial: true) {
-                        updateCornerButtons(isWide: isWide, theme: theme)
+                    .onChange(of: isWide, initial: true) {
+                        viewModel.setBottomButtonRow(isWide ? theme.metrics.buttonSize - fieldPadding(theme).bottom : 0)
                     }
                     .transition(.opacity)
                 }
@@ -511,20 +497,6 @@ public struct ComposerBar: View {
                 .transition(.scale(scale: 0.3).combined(with: .opacity))
         }
         trailingButton(theme: theme)
-    }
-
-    /// Tells the text view where the corner buttons are, measured from its own edges.
-    private func updateCornerButtons(isWide: Bool, theme: ComposerTheme) {
-        guard isWide, cornerWidths.leading > 0 || cornerWidths.trailing > 0 else {
-            viewModel.setCornerButtons(nil)
-            return
-        }
-        let padding = fieldPadding(theme)
-        let gap = theme.metrics.spacing
-        viewModel.setCornerButtons(ComposerTextView.CornerButtons(
-            leading: cornerWidths.leading > 0 ? max(0, cornerWidths.leading + gap - padding.leading) : 0,
-            trailing: cornerWidths.trailing > 0 ? max(0, cornerWidths.trailing + gap - padding.trailing) : 0
-        ))
     }
 
     /// In the unified style, whether the text would wrap beside the buttons, so it
