@@ -144,5 +144,13 @@ theme.strings.send = String(localized: "Send")
 ComposerTheme.default = theme
 ```
 
+``ComposerTheme/barStyle`` chooses how the parts sit: `.separated` (the default) gives the
+field and each button its own surface; `.unified` puts the whole bar in one glass capsule with
+the buttons and the field flat inside it, like WhatsApp:
+
+```swift
+ComposerTheme.default.barStyle = .unified
+```
+
 Six waveform styles are built in. Add your own with a ``VoiceWaveformRenderer``
 (`VoiceWaveformStyle(renderer:)`), or replace the view with ``ComposerBar/voiceWaveform(_:)``.

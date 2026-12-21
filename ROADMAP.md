@@ -100,6 +100,7 @@ Goal: everything a production chat app needs around the editor — attachments, 
 - [x] Accessory buttons inside the field and beside the send button, always or while empty
 - [x] Replaceable microphone look (`recordButton`) alongside the replaceable send button
 - [x] WhatsApp-style recording: hands-free capsule with delete / pause / send, pause to listen and resume into the same message, tall lock capsule, recording-capsule accessory, custom waveform renderers
+- [x] `.unified` bar style: one glass capsule with flat buttons and field inside
 - [x] Suggestion provider (the bar shows the list and completes mentions, @room, commands, emoji) and a top accessory view
 
 ## Next

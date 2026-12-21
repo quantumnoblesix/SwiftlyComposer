@@ -261,5 +261,41 @@ import UIKit
         }
         #expect(queries.last == "al")
     }
+
+    // MARK: Bar style
+
+    @Test func unifiedStyleSharesOneSurface() {
+        var theme = ComposerTheme()
+        #expect(theme.barStyle == .separated)
+        #expect(theme.partSurface != nil)
+        theme.barStyle = .unified
+        #expect(theme.partSurface == nil)
+        #expect(theme.isUnified)
+    }
+
+    @Test func unifiedBarRendersTypingAndRecording() async {
+        let composer = makeComposer()
+        composer.theme.barStyle = .unified
+        let recorder = FakeRecorder()
+        recorder.pauses = true
+        composer.voiceRecorder = recorder
+        composer.voiceRecordingGesture = .tap
+        let bar = ComposerBar(viewModel: composer) { _ in }
+            .trailingAccessory { ComposerCircleButton(Image(systemName: "camera"), label: "Camera") {} }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 300))
+        window.rootViewController = UIHostingController(rootView: bar)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+        composer.textView.insertText("hello")
+        window.layoutIfNeeded()
+        composer.clear()
+        await composer.startVoiceRecording()
+        window.layoutIfNeeded()
+        await composer.pauseVoiceRecording()
+        window.layoutIfNeeded()
+        #expect(composer.isVoiceRecordingHandsFree)
+        composer.deleteVoiceRecording()
+    }
 }
 #endif

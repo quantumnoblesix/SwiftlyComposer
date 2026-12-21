@@ -31,7 +31,8 @@ public struct ComposerSendButton: View {
                 .symbolEffect(.bounce, value: configuration.isEnabled)
                 .frame(width: size, height: size)
                 .composerProminentSurface(
-                    theme.surface,
+                    // Glass on glass looks muddy: inside the shared surface the button is a flat fill.
+                    theme.isUnified ? .solid(.clear) : theme.surface,
                     tint: configuration.isEnabled ? theme.colors.accent : theme.colors.disabled,
                     in: Circle()
                 )
