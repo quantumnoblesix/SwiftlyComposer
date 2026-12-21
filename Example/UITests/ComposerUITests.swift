@@ -159,4 +159,24 @@ final class ComposerUITests: XCTestCase {
         send()
         XCTAssertEqual(lastMessage("message.markdown"), "😄")
     }
+
+    @MainActor
+    func testHoldAndSlideUpLocksTheRecording() {
+        let start = app.buttons["Record voice message"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.8, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -160)))
+        XCTAssertTrue(app.buttons["Pause recording"].waitForExistence(timeout: 3))
+        app.buttons["Delete recording"].tap()
+        XCTAssertTrue(app.buttons["Record voice message"].waitForExistence(timeout: 3))
+    }
+
+    @MainActor
+    func testRecordingHidesTheFormattingToolbar() {
+        composer.tap()
+        showFormatting()
+        XCTAssertTrue(app.buttons["Bold"].waitForExistence(timeout: 2))
+        app.buttons["Record voice message"].tap()
+        XCTAssertTrue(app.buttons["Pause recording"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["Bold"].exists)
+        app.buttons["Delete recording"].tap()
+    }
 }

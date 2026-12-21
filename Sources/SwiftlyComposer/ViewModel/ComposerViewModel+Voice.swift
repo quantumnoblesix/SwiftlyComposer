@@ -12,6 +12,8 @@ extension ComposerViewModel {
             return
         }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        // A voice message has no text to format.
+        isFormattingToolbarVisible = false
         voiceElapsed = 0
         voiceLevels = []
         voiceState = .recording

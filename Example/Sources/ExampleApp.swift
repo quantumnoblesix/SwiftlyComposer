@@ -23,7 +23,7 @@ struct ContentView: View {
     @State private var returnSends = false
     @State private var hasCharacterLimit = false
     @State private var attachmentPlacement = AttachmentPlacementOption.leading
-    @State private var holdToRecord = false
+    @State private var holdToRecord = true
     @State private var simulatedMicrophone = true
     @State private var waveformShape = VoiceWaveformStyle.Shape.bars
     @State private var showsTypingIndicator = false

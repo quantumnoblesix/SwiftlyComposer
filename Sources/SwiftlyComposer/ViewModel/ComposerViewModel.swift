@@ -124,8 +124,9 @@ public final class ComposerViewModel {
     }
     /// Whether a recorder is set (observable mirror of ``voiceRecorder``).
     public internal(set) var hasVoiceRecorder = false
-    /// How the microphone button records: tap to toggle, or hold like WhatsApp and Telegram.
-    public var voiceRecordingGesture: VoiceRecordingGesture = .tap
+    /// How the microphone button records. `.hold` (the default) works like WhatsApp and
+    /// Telegram: a tap records hands-free, holding records until release. `.tap` only taps.
+    public var voiceRecordingGesture: VoiceRecordingGesture = .hold
     /// Whether a held recording was locked to continue hands-free.
     public internal(set) var isVoiceRecordingLocked = false
     /// While holding to record: how far the finger moved towards cancelling (0–1) and locking (0–1).
