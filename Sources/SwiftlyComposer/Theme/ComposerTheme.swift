@@ -287,6 +287,16 @@ public struct ComposerTheme {
     }
 }
 
+/// Parts of the bar that turn into one another when recording starts or ends.
+enum ComposerMorphID: Hashable {
+    /// The field (or the shared surface) and the recording capsule.
+    case surface
+    /// The "+" button and the delete button.
+    case leading
+    /// The microphone and the send button.
+    case trailing
+}
+
 /// How the parts of ``ComposerBar`` sit on their surfaces.
 public enum ComposerBarStyle: Hashable, Sendable {
     /// Each part on its own surface: round buttons beside the field (the default).
@@ -457,17 +467,42 @@ extension View {
 
     /// The shared surface of ``ComposerBarStyle/unified`` around `self`; nothing in the separated style.
     @ViewBuilder
-    func composerContainer(_ theme: ComposerTheme) -> some View {
+    func composerContainer(_ theme: ComposerTheme, morph: Namespace.ID? = nil) -> some View {
         if theme.isUnified {
             let shape = RoundedRectangle(cornerRadius: theme.metrics.containerCornerRadius, style: .continuous)
             self
                 .padding(theme.metrics.containerPadding)
-                .composerSurface(theme.surface, in: shape)
+                .composerMorphingSurface(theme.surface, in: shape, id: .surface, namespace: morph)
                 .overlay {
                     if let border = theme.colors.fieldBorder {
                         shape.strokeBorder(border, lineWidth: 0.5)
                     }
                 }
+        } else {
+            self
+        }
+    }
+
+    /// A surface behind the view that morphs into the surface with the same `id`
+    /// when one replaces the other, e.g. the field into the recording capsule.
+    @ViewBuilder
+    func composerMorphingSurface<S: Shape>(_ surface: ComposerSurface?, in shape: S, id: ComposerMorphID, namespace: Namespace.ID?) -> some View {
+        if let surface {
+            self.background {
+                Color.clear
+                    .composerSurface(surface, in: shape)
+                    .composerMorph(id, in: namespace)
+            }
+        } else {
+            self
+        }
+    }
+
+    /// Morphs into the view with the same `id` when one replaces the other.
+    @ViewBuilder
+    func composerMorph(_ id: ComposerMorphID, in namespace: Namespace.ID?) -> some View {
+        if let namespace {
+            matchedGeometryEffect(id: id, in: namespace)
         } else {
             self
         }

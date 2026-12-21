@@ -49,6 +49,8 @@ public struct ComposerBar: View {
     }
 
     @State private var suggestionItems: [ComposerSuggestionItem] = []
+    /// Lets the field turn into the recording capsule, "+" into delete and the microphone into send.
+    @Namespace private var morph
     /// The text's width while the buttons sit beside it, to tell when it wraps.
     @State private var besideButtonsTextWidth: CGFloat = 0
 
@@ -286,10 +288,12 @@ public struct ComposerBar: View {
                         viewModel: viewModel,
                         customWaveform: customWaveform,
                         capsuleAccessory: voiceRecordingAccessory,
-                        sendButton: { sendButton(for: $0, theme: theme) }
+                        sendButton: { sendButton(for: $0, theme: theme) },
+                        morph: morph
                     )
-                    .composerContainer(theme)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .composerContainer(theme, morph: morph)
+                    // Leaving, the old content clears quickly while the surface morphs back.
+                    .transition(.asymmetric(insertion: .opacity, removal: .opacity.animation(.easeOut(duration: 0.12))))
                 } else {
                     // The field keeps one place in this tree in both arrangements, so its
                     // text view (and the keyboard) survive the switch.
@@ -324,7 +328,7 @@ public struct ComposerBar: View {
                             .transition(.opacity)
                         }
                     }
-                    .composerContainer(theme)
+                    .composerContainer(theme, morph: morph)
                     .onChange(of: isWide, initial: true) {
                         viewModel.setBottomButtonRow(isWide ? theme.metrics.buttonSize - fieldPadding(theme).bottom : 0)
                     }
@@ -343,10 +347,12 @@ public struct ComposerBar: View {
                 background.ignoresSafeArea()
             }
         }
+        // Innermost, so it wins when recording starts: the field morphs into the capsule.
+        .animation(.spring(response: 0.46, dampingFraction: 0.84), value: viewModel.isVoiceRecordingHandsFree)
         .animation(.easeOut(duration: 0.2), value: viewModel.isFormattingToolbarVisible)
         .animation(.easeOut(duration: 0.2), value: viewModel.mode)
         .animation(.spring(response: 0.32, dampingFraction: 0.62), value: trailingKind)
-        .animation(.easeOut(duration: 0.15), value: viewModel.voiceState)
+        .animation(.easeOut(duration: 0.2), value: viewModel.voiceState)
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: viewModel.isEmpty)
         .environment(\.composerTheme, theme)
         .onAppear { viewModel.onSend = onSend }
@@ -482,8 +488,9 @@ public struct ComposerBar: View {
 
     @ViewBuilder
     private func leadingButtons(theme: ComposerTheme) -> some View {
-        if attachmentPlacement == .leading, viewModel.voiceState == .idle {
+        if attachmentPlacement == .leading, !isHoldingToRecord {
             accessoryButton(theme: theme)
+                .composerMorph(.leading, in: morph)
                 .transition(.scale(scale: 0.3).combined(with: .opacity))
         } else if isTextFullWidth, attachmentPlacement == .insideField(.leading) {
             accessoryButton(theme: theme)
@@ -497,6 +504,7 @@ public struct ComposerBar: View {
                 .transition(.scale(scale: 0.3).combined(with: .opacity))
         }
         trailingButton(theme: theme)
+            .composerMorph(.trailing, in: morph)
     }
 
     /// In the unified style, whether the text would wrap beside the buttons, so it
@@ -522,7 +530,7 @@ public struct ComposerBar: View {
                 }
             }
             HStack(alignment: .bottom, spacing: 6) {
-                let isIdle = viewModel.voiceState == .idle && showsAccessories
+                let isIdle = !isHoldingToRecord && showsAccessories
                 if isIdle, attachmentPlacement == .insideField(.leading) {
                     accessoryButton(theme: theme)
                 }
@@ -537,16 +545,16 @@ public struct ComposerBar: View {
                 }
             }
             // The text stays in place (keeping focus and the keyboard) under the voice rows.
-            .opacity(viewModel.voiceState == .idle ? 1 : 0)
-            .allowsHitTesting(viewModel.voiceState == .idle)
+            .opacity(isHoldingToRecord ? 0 : 1)
+            .allowsHitTesting(!isHoldingToRecord)
             .overlay(alignment: .bottom) {
-                if viewModel.voiceState == .recording, !viewModel.isVoiceRecordingHandsFree {
+                if isHoldingToRecord {
                     VoiceRecordingRow(viewModel: viewModel)
                 }
             }
         }
         .padding(fieldPadding(theme))
-        .composerSurface(theme.partSurface, in: RoundedRectangle(cornerRadius: theme.metrics.fieldCornerRadius, style: .continuous))
+        .composerMorphingSurface(theme.partSurface, in: RoundedRectangle(cornerRadius: theme.metrics.fieldCornerRadius, style: .continuous), id: .surface, namespace: morph)
         .overlay {
             if let border = theme.colors.fieldBorder, !theme.isUnified {
                 RoundedRectangle(cornerRadius: theme.metrics.fieldCornerRadius, style: .continuous)
@@ -587,8 +595,13 @@ public struct ComposerBar: View {
         accessory.visibility == .always || viewModel.isEmpty
     }
 
+    /// Holding the microphone to record (past a tap): the field shows the hold row.
+    private var isHoldingToRecord: Bool {
+        viewModel.voiceState == .recording && !viewModel.isVoiceRecordingHandsFree && viewModel.isVoiceHoldShown
+    }
+
     var isTrailingAccessoryShown: Bool {
-        trailingAccessory.map(isShown) == true && viewModel.voiceState == .idle
+        trailingAccessory.map(isShown) == true && !isHoldingToRecord && !viewModel.isVoiceRecordingHandsFree
     }
 
     func isFieldAccessoryShown(_ edge: ComposerAccessoryPlacement.Edge) -> Bool {
