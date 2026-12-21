@@ -49,6 +49,21 @@ public struct ComposerBar: View {
     }
 
     @State private var suggestionItems: [ComposerSuggestionItem] = []
+    /// The text's width while the buttons sit beside it, to tell when it wraps.
+    @State private var besideButtonsTextWidth: CGFloat = 0
+    /// Widths of the button groups over the text's bottom corners.
+    @State private var cornerWidths = CornerWidths()
+
+    private struct CornerWidths: Equatable {
+        var leading: CGFloat = 0
+        var trailing: CGFloat = 0
+    }
+
+    private struct CornerKey: Equatable {
+        let isWide: Bool
+        let leading: CGFloat
+        let trailing: CGFloat
+    }
     @State private var isPhotoPickerPresented = false
     @State private var photoSelection: [PhotosPickerItem] = []
     @State private var isFileImporterPresented = false
@@ -288,19 +303,45 @@ public struct ComposerBar: View {
                     .composerContainer(theme)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 } else {
+                    // The field keeps one place in this tree in both arrangements, so its
+                    // text view (and the keyboard) survive the switch.
+                    let isWide = isTextFullWidth
                     HStack(alignment: .bottom, spacing: theme.metrics.spacing) {
-                        if attachmentPlacement == .leading, viewModel.voiceState == .idle {
-                            accessoryButton(theme: theme)
-                                .transition(.scale(scale: 0.3).combined(with: .opacity))
+                        if !isWide {
+                            leadingButtons(theme: theme)
                         }
-                        field(theme: theme)
-                        if let trailingAccessory, isTrailingAccessoryShown {
-                            trailingAccessory.content()
-                                .transition(.scale(scale: 0.3).combined(with: .opacity))
+                        field(theme: theme, showsAccessories: !isWide)
+                        if !isWide {
+                            trailingButtons(theme: theme)
                         }
-                        trailingButton(theme: theme)
+                    }
+                    .overlay(alignment: .bottom) {
+                        if isWide {
+                            // Long text in the shared surface: the buttons float over the bottom
+                            // corners and the text flows around them, using the full width above.
+                            HStack(alignment: .bottom, spacing: theme.metrics.spacing) {
+                                HStack(alignment: .center, spacing: theme.metrics.spacing) {
+                                    leadingButtons(theme: theme)
+                                    fieldAccessory(.leading)
+                                }
+                                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cornerWidths.leading = $0 }
+                                Spacer(minLength: 0)
+                                HStack(alignment: .center, spacing: theme.metrics.spacing) {
+                                    fieldAccessory(.trailing)
+                                    if attachmentPlacement == .insideField(.trailing) {
+                                        accessoryButton(theme: theme)
+                                    }
+                                    trailingButtons(theme: theme)
+                                }
+                                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cornerWidths.trailing = $0 }
+                            }
+                            .transition(.opacity)
+                        }
                     }
                     .composerContainer(theme)
+                    .onChange(of: CornerKey(isWide: isWide, leading: cornerWidths.leading, trailing: cornerWidths.trailing), initial: true) {
+                        updateCornerButtons(isWide: isWide, theme: theme)
+                    }
                     .transition(.opacity)
                 }
                 if viewModel.isFormattingToolbarVisible, !viewModel.isPlainTextMode {
@@ -453,7 +494,50 @@ public struct ComposerBar: View {
         }
     }
 
-    private func field(theme: ComposerTheme) -> some View {
+    @ViewBuilder
+    private func leadingButtons(theme: ComposerTheme) -> some View {
+        if attachmentPlacement == .leading, viewModel.voiceState == .idle {
+            accessoryButton(theme: theme)
+                .transition(.scale(scale: 0.3).combined(with: .opacity))
+        } else if isTextFullWidth, attachmentPlacement == .insideField(.leading) {
+            accessoryButton(theme: theme)
+        }
+    }
+
+    @ViewBuilder
+    private func trailingButtons(theme: ComposerTheme) -> some View {
+        if let trailingAccessory, isTrailingAccessoryShown {
+            trailingAccessory.content()
+                .transition(.scale(scale: 0.3).combined(with: .opacity))
+        }
+        trailingButton(theme: theme)
+    }
+
+    /// Tells the text view where the corner buttons are, measured from its own edges.
+    private func updateCornerButtons(isWide: Bool, theme: ComposerTheme) {
+        guard isWide, cornerWidths.leading > 0 || cornerWidths.trailing > 0 else {
+            viewModel.setCornerButtons(nil)
+            return
+        }
+        let padding = fieldPadding(theme)
+        let gap = theme.metrics.spacing
+        viewModel.setCornerButtons(ComposerTextView.CornerButtons(
+            leading: cornerWidths.leading > 0 ? max(0, cornerWidths.leading + gap - padding.leading) : 0,
+            trailing: cornerWidths.trailing > 0 ? max(0, cornerWidths.trailing + gap - padding.trailing) : 0
+        ))
+    }
+
+    /// In the unified style, whether the text would wrap beside the buttons, so it
+    /// takes the full width above them instead.
+    var isTextFullWidth: Bool {
+        guard viewModel.resolvedTheme.isUnified, viewModel.voiceState == .idle, besideButtonsTextWidth > 0 else { return false }
+        // Read so the bar re-evaluates as the text grows.
+        _ = viewModel.contentHeight
+        if viewModel.isMaximised { return true }
+        return viewModel.textHeight(forWidth: besideButtonsTextWidth) > viewModel.style.font.lineHeight * 1.7
+    }
+
+    private func field(theme: ComposerTheme, showsAccessories: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             headerView(theme: theme)
             if let limit = viewModel.characterLimit {
@@ -466,12 +550,15 @@ public struct ComposerBar: View {
                 }
             }
             HStack(alignment: .bottom, spacing: 6) {
-                let isIdle = viewModel.voiceState == .idle
+                let isIdle = viewModel.voiceState == .idle && showsAccessories
                 if isIdle, attachmentPlacement == .insideField(.leading) {
                     accessoryButton(theme: theme)
                 }
                 if isIdle { fieldAccessory(.leading) }
                 ComposerView(viewModel: viewModel, placeholder: placeholder, keyCommands: keyCommands, pasteHandler: pasteHandler)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                        if showsAccessories { besideButtonsTextWidth = width }
+                    }
                 if isIdle { fieldAccessory(.trailing) }
                 if isIdle, attachmentPlacement == .insideField(.trailing) {
                     accessoryButton(theme: theme)

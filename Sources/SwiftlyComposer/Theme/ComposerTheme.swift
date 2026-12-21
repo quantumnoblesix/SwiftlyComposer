@@ -292,7 +292,8 @@ public enum ComposerBarStyle: Hashable, Sendable {
     /// Each part on its own surface: round buttons beside the field (the default).
     case separated
     /// One surface around the whole bar, like WhatsApp: the buttons and the
-    /// field sit flat inside it.
+    /// field sit flat inside it. Text that wraps uses the full width, flowing
+    /// around the buttons at the bottom corners.
     case unified
 }
 

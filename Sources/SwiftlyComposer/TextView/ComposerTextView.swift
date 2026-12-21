@@ -75,8 +75,88 @@ public final class ComposerTextView: UITextView {
         }
     }
 
+    // MARK: - Buttons over the bottom corners
+
+    /// Room for buttons drawn over the bottom corners of the text, as the unified bar
+    /// style does with long text: the last line runs between them, the lines above use
+    /// the full width.
+    struct CornerButtons: Equatable {
+        var leading: CGFloat
+        var trailing: CGFloat
+        /// How far the trailing buttons (a filled send button) reach above the text's
+        /// bottom edge; they may be taller than a line.
+        var trailingHeight: CGFloat = 0
+    }
+
+    var cornerButtons: CornerButtons? {
+        didSet {
+            guard cornerButtons != oldValue else { return }
+            updateCornerExclusions()
+        }
+    }
+
+    private var cornerExclusionWidth: CGFloat = 0
+    /// Called when the room for corner buttons changes the text's height after a resize.
+    var cornerExclusionsDidChange: (() -> Void)?
+
+    /// Keeps the bottom corners free for ``cornerButtons``. When the last line fits
+    /// between the buttons it stays beside them; otherwise the buttons get an empty
+    /// line of their own below it, until the text reaches it.
+    func updateCornerExclusions() {
+        cornerExclusionWidth = bounds.width
+        let width = bounds.width
+        if !textContainer.exclusionPaths.isEmpty { textContainer.exclusionPaths = [] }
+        guard let corners = cornerButtons, width > 0, let layoutManager = textLayoutManager else {
+            if textContainerInset.bottom != 0 { textContainerInset.bottom = 0 }
+            return
+        }
+        if textContainerInset.bottom != 0 { textContainerInset.bottom = 0 }
+        guard let line = lastLineRect(in: layoutManager) else { return }
+        let trailingHeight = max(line.height, corners.trailingHeight)
+        if line.width <= width - corners.leading - corners.trailing {
+            textContainer.exclusionPaths = [
+                UIBezierPath(rect: CGRect(x: 0, y: line.minY + 1, width: corners.leading, height: line.height - 2)),
+                // A tall send button also keeps the end of the line above it clear.
+                UIBezierPath(rect: CGRect(x: width - corners.trailing, y: line.maxY - trailingHeight + 1, width: corners.trailing, height: trailingHeight - 2)),
+            ]
+            // Narrowing the lines can push text onto a new line, below the buttons; then
+            // the buttons get a line of their own instead.
+            if let after = lastLineRect(in: layoutManager), abs(after.minY - line.minY) < 1 {
+                return
+            }
+            textContainer.exclusionPaths = []
+        }
+        textContainerInset.bottom = trailingHeight
+    }
+
+    /// The last line of text, or the empty line the caret sits on after a final Return.
+    private func lastLineRect(in layoutManager: NSTextLayoutManager) -> CGRect? {
+        layoutManager.ensureLayout(for: layoutManager.documentRange)
+        var lastLine: CGRect?
+        layoutManager.enumerateTextLayoutFragments(from: layoutManager.documentRange.endLocation, options: [.reverse, .ensuresLayout]) { fragment in
+            if let line = fragment.textLineFragments.last {
+                var rect = line.typographicBounds
+                rect.origin.x += fragment.layoutFragmentFrame.minX
+                rect.origin.y += fragment.layoutFragmentFrame.minY
+                lastLine = rect
+            }
+            return false
+        }
+        let caret = caretRect(for: endOfDocument)
+        if let line = lastLine, caret.minY >= line.maxY - 1 {
+            lastLine = CGRect(x: 0, y: caret.minY, width: 0, height: caret.height)
+        }
+        guard let line = lastLine, line.height > 0 else { return nil }
+        return line
+    }
+
     public override func layoutSubviews() {
         super.layoutSubviews()
+        if cornerButtons != nil, bounds.width != cornerExclusionWidth {
+            updateCornerExclusions()
+            // The new width can move the room around; let the height catch up after this pass.
+            DispatchQueue.main.async { [weak self] in self?.cornerExclusionsDidChange?() }
+        }
         guard trailingDecoration != nil else {
             trailingDecorationView.isHidden = true
             return
