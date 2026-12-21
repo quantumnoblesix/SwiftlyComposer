@@ -38,6 +38,8 @@ All notable changes to this project are documented here. The project follows
 - UI tests for hands-free recording with pause and resume, the camera button hiding while typing, and the sticker button.
 
 ### Fixes
+- Holding the microphone and sliding up didn't record in the default setup: the default gesture was `.tap`, which doesn't hold. `.hold` is now the default (a tap records hands-free, a hold records until release).
+- Starting a voice message hides the formatting toolbar.
 - During hands-free recording the field row is replaced rather than hidden underneath, so neither touches nor VoiceOver reach the hidden text view.
 - Glass is drawn behind the field: wrapping the text view in `glassEffect` made SwiftUI re-host it while focused and hang.
 

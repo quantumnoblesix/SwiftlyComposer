@@ -193,6 +193,7 @@ final class FakeRecorder: VoiceMessageRecorder {
         let recorder = FakeRecorder()
         recorder.pauses = true
         composer.voiceRecorder = recorder
+        composer.voiceRecordingGesture = .tap
         var sent: [ComposerMessage] = []
         composer.onSend = { sent.append($0) }
         await composer.startVoiceRecording()
@@ -344,6 +345,19 @@ final class FakeRecorder: VoiceMessageRecorder {
         #expect(waveform?.levels(count: 3) == [0.1, 0.5, 0.9])
         #expect(waveform?.isPlayed(x: 40) == true)
         #expect(waveform?.isPlayed(x: 60) == false)
+    }
+
+    @Test func recordingHidesTheFormattingToolbar() async {
+        let composer = makeComposer()
+        composer.voiceRecorder = FakeRecorder()
+        composer.isFormattingToolbarVisible = true
+        await composer.startVoiceRecording()
+        #expect(!composer.isFormattingToolbarVisible)
+        composer.deleteVoiceRecording()
+    }
+
+    @Test func holdIsTheDefaultGesture() {
+        #expect(ComposerViewModel().voiceRecordingGesture == .hold)
     }
 }
 #endif
