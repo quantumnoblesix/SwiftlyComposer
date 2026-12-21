@@ -16,6 +16,9 @@ All notable changes to this project are documented here. The project follows
 - Reply and edit modes (`startReply`, `startEditing`, `cancelMode`, Escape); unchanged edits aren't sent.
 - `returnKeyBehavior` (`.newline` / `.send`), character limit, drafts (`draft`, `restore`).
 
+### Mentions
+- Mention rules: `composer.mentionRules` (or `MentionRules` for the engine) decides which links become mentions when content is loaded or pasted, tried in order. `MentionRule.defaults` (Matrix permalinks) stays unless replaced; add `.urlPrefix(_:kind:)`, `.urlPattern(_:kind:)` (regular expression, first capture = ID) or your own closure. `MentionsState` reads IDs through the same rules.
+
 ### Formatting
 - Auto formatting while typing: `- `, `1. `, `> `, ```` ``` ```` and `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``; each switchable through `AutoFormatting`, and undoable.
 - A "Format" submenu in the selection's edit menu.

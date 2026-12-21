@@ -357,5 +357,18 @@ import UIKit
         }
         #expect(composer.textView.bottomButtonRow == 0)
     }
+
+    // MARK: Mention rules
+
+    @Test func mentionRulesKeepDefaultsWhenAppended() {
+        let composer = makeComposer()
+        #expect(composer.mentionRules.count == MentionRule.defaults.count)
+        composer.mentionRules.append(.urlPrefix("https://chat.example.com/u/", kind: .user))
+        composer.setContent(html: #"<a href="https://chat.example.com/u/carol">Carol</a> <a href="https://matrix.to/#/@bob:x.org">Bob</a>"#)
+        #expect(composer.mentionsState.userIDs == ["carol", "@bob:x.org"])
+        composer.mentionRules = [.urlPrefix("https://chat.example.com/u/", kind: .user)]
+        composer.setContent(html: #"<a href="https://matrix.to/#/@bob:x.org">Bob</a>"#)
+        #expect(composer.mentionsState.userIDs.isEmpty)
+    }
 }
 #endif

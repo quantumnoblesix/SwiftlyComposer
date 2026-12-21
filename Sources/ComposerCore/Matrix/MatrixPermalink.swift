@@ -63,6 +63,16 @@ public struct MatrixPermalink: Hashable, Sendable {
 public protocol MentionDetector: Sendable {
     /// The kind of mention a link target is, or `nil` if it is an ordinary link.
     func mentionKind(forURL url: String) -> Mention.Kind?
+    /// The kind and the mentioned ID, for ``MentionsState``. By default the kind from
+    /// ``mentionKind(forURL:)`` and the ID of a Matrix permalink.
+    func mentionMatch(forURL url: String) -> MentionMatch?
+}
+
+extension MentionDetector {
+    public func mentionMatch(forURL url: String) -> MentionMatch? {
+        guard let kind = mentionKind(forURL: url) else { return nil }
+        return MentionMatch(kind: kind, id: MentionRule.matrixPermalinks.match(url: url)?.id)
+    }
 }
 
 /// Detects Matrix user and room permalinks. Event permalinks are ordinary links.
@@ -70,11 +80,11 @@ public struct MatrixMentionDetector: MentionDetector {
     public init() {}
 
     public func mentionKind(forURL url: String) -> Mention.Kind? {
-        guard let permalink = MatrixPermalink(url), permalink.eventID == nil else { return nil }
-        switch permalink.entity {
-        case .user: return .user
-        case .roomAlias, .roomID: return .room
-        }
+        mentionMatch(forURL: url)?.kind
+    }
+
+    public func mentionMatch(forURL url: String) -> MentionMatch? {
+        MentionRule.matrixPermalinks.match(url: url)
     }
 }
 
@@ -97,6 +107,13 @@ extension Document {
     /// The users, rooms and `@room` mentioned in the document. Mentions whose
     /// URL is not a Matrix permalink are left out.
     public var mentionsState: MentionsState {
+        mentionsState(using: MatrixMentionDetector())
+    }
+
+    /// The users, rooms and `@room` mentioned in the document, with IDs read by
+    /// `detector` (Matrix permalinks when `nil`). Mentions without an ID are left out;
+    /// room IDs starting with `#` are aliases.
+    public func mentionsState(using detector: (any MentionDetector)?) -> MentionsState {
         var state = MentionsState()
         for paragraph in paragraphs {
             for case .mention(let mention) in paragraph.inlines {
@@ -104,11 +121,14 @@ extension Document {
                     state.hasAtRoomMention = true
                     continue
                 }
-                guard let url = mention.url, let permalink = MatrixPermalink(url) else { continue }
-                switch permalink.entity {
-                case .user(let id): state.userIDs.insert(id)
-                case .roomID(let id): state.roomIDs.insert(id)
-                case .roomAlias(let alias): state.roomAliases.insert(alias)
+                guard let url = mention.url else { continue }
+                let match = detector?.mentionMatch(forURL: url) ?? MentionRule.matrixPermalinks.match(url: url)
+                guard let id = match?.id else { continue }
+                switch match?.kind ?? mention.kind {
+                case .user: state.userIDs.insert(id)
+                case .room where id.hasPrefix("#"): state.roomAliases.insert(id)
+                case .room: state.roomIDs.insert(id)
+                case .atRoom: state.hasAtRoomMention = true
                 }
             }
         }

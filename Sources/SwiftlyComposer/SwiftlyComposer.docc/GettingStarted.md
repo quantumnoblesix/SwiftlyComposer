@@ -94,6 +94,14 @@ only the rows, because who can be mentioned is your app's knowledge:
 }
 ```
 
+Links already in content you load or paste become mention pills when a rule recognises them.
+Matrix permalinks are recognised by default; add rules for your own links, or replace the list:
+
+```swift
+composer.mentionRules.append(.urlPrefix("https://chat.example.com/u/", kind: .user))
+composer.mentionRules.append(.urlPattern(#"^myapp://room/(.+)$"#, kind: .room))
+```
+
 For a list of your own, use ``ComposerBar/suggestions(_:)`` and complete with
 ``ComposerViewModel/complete(_:with:)``. ``ComposerBar/topAccessory(_:)`` adds any view above the
 bar, such as a reply preview with media, a link preview or a typing indicator.
