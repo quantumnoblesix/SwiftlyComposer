@@ -3,7 +3,7 @@
 All notable changes to this project are documented here. The project follows
 [Semantic Versioning](https://semver.org); while the version is 0.x, minor versions may change the API.
 
-## Unreleased
+## 0.2.0 — 2026-12-22
 
 ### Composer bar
 - `ComposerBar`: a complete message bar with a Liquid Glass field (material fallback before iOS 26), reply and edit banners, suggestion list, character-limit counter, formatting toolbar and send button.

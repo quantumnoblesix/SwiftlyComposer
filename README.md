@@ -6,18 +6,36 @@ It aims to cover inline and block formatting, links, mentions, suggestions, slas
 HTML/Markdown output and a SwiftUI composer view.
 See [ROADMAP.md](ROADMAP.md) for the plan and progress.
 
-> **Status:** 0.1.0, the first release. While the version is 0.x, minor versions may change the API.
+> **Status:** 0.2.0. While the version is 0.x, minor versions may change the API.
 > See [CHANGELOG.md](CHANGELOG.md).
 
 ## Installation
 
-Add the package to your `Package.swift` (or in Xcode: File › Add Package Dependencies):
+In Xcode, choose File › Add Package Dependencies and enter
+`https://github.com/quantumnoblesix/SwiftlyComposer.git`. In a `Package.swift`:
 
 ```swift
-.package(url: "<repository URL>", from: "0.1.0")
+dependencies: [
+    // While the version is 0.x, minor versions may change the API.
+    .package(url: "https://github.com/quantumnoblesix/SwiftlyComposer.git", .upToNextMinor(from: "0.2.0")),
+],
+targets: [
+    .target(name: "MyApp", dependencies: [
+        .product(name: "SwiftlyComposer", package: "SwiftlyComposer"),   // or "ComposerCore", the engine alone
+    ]),
+]
 ```
 
-and depend on the `SwiftlyComposer` product (or `ComposerCore` for the engine alone).
+### Info.plist
+
+Only for the features you use:
+
+| Key | Needed for |
+|---|---|
+| `NSMicrophoneUsageDescription` | Voice messages with `AudioRecorder`. Without it iOS closes the app when recording starts. Also adds video to the camera. |
+| `NSCameraUsageDescription` | The "+" menu's Camera action, which stays hidden without it |
+
+Photos and Files use the system pickers and need no permission.
 
 ## Requirements
 
