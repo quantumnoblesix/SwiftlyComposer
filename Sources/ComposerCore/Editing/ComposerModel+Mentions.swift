@@ -30,7 +30,7 @@ extension ComposerModel {
     }
 
     /// The users, rooms and `@room` the content mentions.
-    public var mentionsState: MentionsState { document.mentionsState }
+    public var mentionsState: MentionsState { document.mentionsState(using: mentionDetector) }
 
     // MARK: - Suggestions
 

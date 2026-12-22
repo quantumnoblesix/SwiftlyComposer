@@ -18,74 +18,24 @@ enum SampleData {
     ]
 }
 
-struct SuggestionList: View {
-    let composer: ComposerViewModel
-    let suggestion: SuggestionPattern
-
-    private struct Item: Identifiable {
-        let id: String
-        let title: String
-        let subtitle: String
-        let select: @MainActor () -> Void
-    }
-
-    var body: some View {
-        let items = self.items
-        if !items.isEmpty {
-            List(items) { item in
-                Button(action: item.select) {
-                    VStack(alignment: .leading) {
-                        Text(item.title)
-                        Text(item.subtitle).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .listStyle(.plain)
-            .frame(maxHeight: 180)
-        }
-    }
-
-    private var items: [Item] {
+extension SampleData {
+    /// Suggestion rows for what is being typed; the bar completes the chosen one.
+    static func suggestions(for suggestion: SuggestionPattern) async -> [ComposerSuggestionItem] {
         let query = suggestion.text.lowercased()
         func matches(_ text: String) -> Bool { query.isEmpty || text.lowercased().contains(query) }
-
         switch suggestion.key {
         case .at:
-            var items = SampleData.users.filter { matches($0.name) }.map { user in
-                Item(id: user.id, title: user.name, subtitle: user.id) {
-                    composer.insertMention(
-                        Mention(kind: .user, url: "https://matrix.to/#/\(user.id)", displayText: user.name),
-                        replacing: suggestion
-                    )
-                }
-            }
-            if matches("room") {
-                items.append(Item(id: "@room", title: "@room", subtitle: "Notify everyone") {
-                    composer.insertAtRoomMention(replacing: suggestion)
-                })
+            var items = users.filter { matches($0.name) }.map { ComposerSuggestionItem.user(id: $0.id, displayName: $0.name) }
+            if matches("room") || matches("everyone") {
+                items.insert(.atRoom(), at: 0)
             }
             return items
         case .hash:
-            return SampleData.rooms.filter { matches($0.name) || matches($0.alias) }.map { room in
-                Item(id: room.alias, title: room.name, subtitle: room.alias) {
-                    composer.insertMention(
-                        Mention(kind: .room, url: "https://matrix.to/#/\(room.alias)", displayText: room.alias),
-                        replacing: suggestion
-                    )
-                }
-            }
+            return rooms.filter { matches($0.name) || matches($0.alias) }.map { ComposerSuggestionItem.room(id: $0.alias, name: $0.name) }
         case .slash:
-            return SampleData.commands.filter(matches).map { command in
-                Item(id: command, title: "/\(command)", subtitle: "Command") {
-                    composer.setCommand(command)
-                }
-            }
+            return commands.filter(matches).map { ComposerSuggestionItem.command($0, description: "Command") }
         case .colon:
-            return SampleData.emoji.filter { matches($0.name) }.map { emoji in
-                Item(id: emoji.name, title: "\(emoji.value) :\(emoji.name):", subtitle: "Emoji") {
-                    composer.replaceText(of: suggestion, with: emoji.value)
-                }
-            }
+            return emoji.filter { matches($0.name) }.map { ComposerSuggestionItem.emoji($0.value, shortcode: $0.name) }
         case .custom:
             return []
         }

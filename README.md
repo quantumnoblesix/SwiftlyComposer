@@ -6,18 +6,36 @@ It aims to cover inline and block formatting, links, mentions, suggestions, slas
 HTML/Markdown output and a SwiftUI composer view.
 See [ROADMAP.md](ROADMAP.md) for the plan and progress.
 
-> **Status:** 0.1.0, the first release. While the version is 0.x, minor versions may change the API.
+> **Status:** 0.2.0. While the version is 0.x, minor versions may change the API.
 > See [CHANGELOG.md](CHANGELOG.md).
 
 ## Installation
 
-Add the package to your `Package.swift` (or in Xcode: File › Add Package Dependencies):
+In Xcode, choose File › Add Package Dependencies and enter
+`https://github.com/quantumnoblesix/SwiftlyComposer.git`. In a `Package.swift`:
 
 ```swift
-.package(url: "<repository URL>", from: "0.1.0")
+dependencies: [
+    // While the version is 0.x, minor versions may change the API.
+    .package(url: "https://github.com/quantumnoblesix/SwiftlyComposer.git", .upToNextMinor(from: "0.2.0")),
+],
+targets: [
+    .target(name: "MyApp", dependencies: [
+        .product(name: "SwiftlyComposer", package: "SwiftlyComposer"),   // or "ComposerCore", the engine alone
+    ]),
+]
 ```
 
-and depend on the `SwiftlyComposer` product (or `ComposerCore` for the engine alone).
+### Info.plist
+
+Only for the features you use:
+
+| Key | Needed for |
+|---|---|
+| `NSMicrophoneUsageDescription` | Voice messages with `AudioRecorder`. Without it iOS closes the app when recording starts. Also adds video to the camera. |
+| `NSCameraUsageDescription` | The "+" menu's Camera action, which stays hidden without it |
+
+Photos and Files use the system pickers and need no permission.
 
 ## Requirements
 
@@ -41,28 +59,26 @@ struct ChatInput: View {
     @State private var composer = ComposerViewModel()
 
     var body: some View {
-        ComposerView(
-            viewModel: composer,
-            placeholder: "Message",
-            keyCommands: [.enter { send() }]          // Return on a hardware keyboard
-        )
-        Button("Bold") { composer.apply(.bold) }
-            .disabled(composer.actionStates[.bold] == .disabled)
-    }
-
-    private func send() {
-        let content = composer.content               // markdown (body) + html (formatted_body)
-        let mentions = composer.mentionsState         // for m.mentions
-        // … send it …
-        composer.clear()
+        ComposerBar(viewModel: composer, placeholder: "Message") { message in
+            switch message {
+            case .text(let content, let mentions, let mode): send(content, mentions, mode)
+            case .voice(let voice, let mode): upload(voice, mode)
+            }
+        }
+        .onAttachments { attachments in upload(attachments) }      // Photos, Camera, Files
+        .suggestionProvider { suggestion in await members(matching: suggestion.text) }
+        .onAppear { composer.voiceRecorder = AudioRecorder() }
     }
 }
 ```
 
-`composer.suggestion` tells you when to show a user, room, command or emoji list, and
-`composer.insertMention(_:replacing:)`, `setCommand(_:)` and `replaceText(of:with:)` complete it.
-`composer.linkAction` tells a link button what to offer. See the example app for a complete
-toolbar, suggestion list and link editor.
+`ComposerBar` brings a Liquid Glass field, reply and edit banners, a "+" menu with built-in
+photo, camera and file pickers, accessory buttons inside and beside the field, a view above the
+bar, a formatting toolbar, mention and command suggestions from your data, voice messages
+recorded like WhatsApp (hands-free with pause and resume, or hold with slide to cancel and lock)
+and Markdown shortcuts that format as you type. It follows your app's tint and font, and every
+part can be themed through `ComposerTheme` or replaced with your own view. See *Getting started*
+in the documentation and the example app.
 
 ## Using the engine
 

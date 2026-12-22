@@ -29,12 +29,29 @@ public struct BlockStyle {
 
 /// The look of the composer's text.
 public struct ComposerStyle {
-    public var font: UIFont
+    /// The font of the text. Until you set one, the composer uses the font
+    /// the app sets with SwiftUI's `font(_:)` (iOS 26 and later), or the
+    /// system body font.
+    public var font: UIFont {
+        get { storedFont }
+        set {
+            storedFont = newValue
+            isFontCustomised = true
+            if !isCodeFontCustomised { storedCodeFont = Self.codeFont(matching: newValue) }
+        }
+    }
     public var textColor: UIColor
     public var linkColor: UIColor
     public var placeholderColor: UIColor
     /// Font for inline code and code blocks; bold and italic are applied on top.
-    public var codeFont: UIFont
+    /// Follows ``font`` in size until you set it.
+    public var codeFont: UIFont {
+        get { storedCodeFont }
+        set {
+            storedCodeFont = newValue
+            isCodeFontCustomised = true
+        }
+    }
     public var inlineCodeBackground: UIColor
     /// Use an opaque colour for backgrounds: blocks are drawn line by line.
     public var codeBlock: BlockStyle
@@ -46,8 +63,15 @@ public struct ComposerStyle {
     public var mentionBackground: UIColor
     public var mentionTextColor: UIColor
 
+    private var storedFont: UIFont
+    private var storedCodeFont: UIFont
+    /// Whether ``font`` was chosen, rather than left to the app's font.
+    public private(set) var isFontCustomised: Bool
+    private var isCodeFontCustomised: Bool
+
+    /// Leave `font` `nil` to follow the app's SwiftUI font, or the system body font.
     public init(
-        font: UIFont = .preferredFont(forTextStyle: .body),
+        font: UIFont? = nil,
         textColor: UIColor = .label,
         linkColor: UIColor = .link,
         placeholderColor: UIColor = .placeholderText,
@@ -60,11 +84,14 @@ public struct ComposerStyle {
         mentionBackground: UIColor = .systemBlue.withAlphaComponent(0.15),
         mentionTextColor: UIColor = .systemBlue
     ) {
-        self.font = font
+        let base = font ?? .preferredFont(forTextStyle: .body)
+        self.storedFont = base
+        self.isFontCustomised = font != nil
+        self.storedCodeFont = codeFont ?? Self.codeFont(matching: base)
+        self.isCodeFontCustomised = codeFont != nil
         self.textColor = textColor
         self.linkColor = linkColor
         self.placeholderColor = placeholderColor
-        self.codeFont = codeFont ?? .monospacedSystemFont(ofSize: font.pointSize * 0.94, weight: .regular)
         self.inlineCodeBackground = inlineCodeBackground
         self.codeBlock = codeBlock
         self.quote = quote
@@ -75,6 +102,26 @@ public struct ComposerStyle {
     }
 
     public static var standard: ComposerStyle { ComposerStyle() }
+
+    /// The style with `environmentFont` in place of a font that wasn't chosen.
+    func resolved(environmentFont: UIFont?) -> ComposerStyle {
+        guard !isFontCustomised, let environmentFont else { return self }
+        var style = self
+        style.storedFont = environmentFont
+        if !isCodeFontCustomised { style.storedCodeFont = Self.codeFont(matching: environmentFont) }
+        return style
+    }
+
+    static func codeFont(matching font: UIFont) -> UIFont {
+        .monospacedSystemFont(ofSize: font.pointSize * 0.94, weight: .regular)
+    }
+
+    /// A custom font that scales with Dynamic Type like `textStyle`, falling
+    /// back to the system font if `name` isn't available.
+    public static func font(named name: String, size: CGFloat, relativeTo textStyle: UIFont.TextStyle = .body) -> UIFont {
+        let base = UIFont(name: name, size: size) ?? .systemFont(ofSize: size)
+        return UIFontMetrics(forTextStyle: textStyle).scaledFont(for: base)
+    }
 
     /// An opaque fill: code-block lines are drawn one by one, and a
     /// translucent colour would darken where they meet.

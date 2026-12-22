@@ -85,6 +85,24 @@ Known limits: Markdown can't express empty paragraphs or whitespace at the edges
 - [x] GitHub Actions CI: engine tests on macOS and Linux, iOS tests, UI tests, documentation
 - [x] SemVer releases with git-flow; first release 0.1.0
 
+### M7 — Chat-app composer bar
+Goal: everything a production chat app needs around the editor — attachments, replies and edits, suggestions, voice messages, theming.
+
+- [x] Auto formatting while typing: `- ` / `1. ` / `> ` / ```` ``` ```` blocks and `**bold**`, `*italic*`, `~~strike~~`, `` `code` `` inline, each switchable (`AutoFormatting`); undo restores the Markdown
+- [x] "Format" submenu in the selection edit menu (bold, italic, underline, strikethrough, code)
+- [x] `ComposerTheme`: brand colours, app fonts (Dynamic Type aware), icons, metrics, strings, mention pill style (capsule or bold text); iOS 26 Liquid Glass with a material fallback
+- [x] `ComposerBar`: glass field, "+" attachment menu (left of the field or inside it, custom label), custom or themed send button, formatting toolbar toggle, reply and edit banners, suggestion list, character limit counter, Return key behaviour (`.newline` / `.send`), Escape to cancel, drafts
+- [x] Voice messages: tap to record, live waveform and timer, preview with playback and scrubbing, cancel; built-in AVFoundation recorder behind `VoiceMessageRecorder` so apps can plug in Ogg/Opus
+- [x] Hold to record (slide to cancel, slide up to lock), animated microphone/send morph, six waveform styles and a custom waveform hook
+- [x] Example app on `ComposerBar` with a simulated microphone, UI tests, snapshots, docs
+- [x] Follow the app's tint and SwiftUI font (iOS 26+), app-wide `ComposerTheme.default`
+- [x] "+" button: default, hidden or replaced; built-in Photos / Camera / Files / Text formatting actions, renamable, reorderable, plus custom actions
+- [x] Accessory buttons inside the field and beside the send button, always or while empty
+- [x] Replaceable microphone look (`recordButton`) alongside the replaceable send button
+- [x] WhatsApp-style recording: hands-free capsule with delete / pause / send, pause to listen and resume into the same message, tall lock capsule, recording-capsule accessory, custom waveform renderers
+- [x] `.unified` bar style: one glass capsule with flat buttons and field inside
+- [x] Suggestion provider (the bar shows the list and completes mentions, @room, commands, emoji) and a top accessory view
+
 ## Next
 - [ ] Run CI on GitHub and fix what it finds (the Linux job hasn't run yet)
 - [ ] Device testing with Japanese/Chinese keyboards and dictation

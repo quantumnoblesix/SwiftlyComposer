@@ -18,8 +18,10 @@ public struct ComposerView: View {
     private let placeholder: String
     private let keyCommands: [ComposerKeyCommand]
     private let pasteHandler: (([NSItemProvider]) -> Void)?
+    @Environment(\.composerAppFont) private var appFont
 
     /// - Parameters:
+    ///   - viewModel: The composer's state and commands.
     ///   - placeholder: Shown while the composer is empty; also its accessibility label.
     ///   - keyCommands: Hardware-keyboard shortcuts, e.g. `.enter { send() }`.
     ///   - pasteHandler: Receives pasted images, videos and files. Without it,
@@ -43,6 +45,7 @@ public struct ComposerView: View {
             keyCommands: keyCommands,
             pasteHandler: pasteHandler,
             contentHeight: viewModel.contentHeight,
+            layoutRevision: viewModel.layoutRevision,
             isMaximised: viewModel.isMaximised
         )
         .overlay(alignment: .topLeading) {
@@ -55,6 +58,9 @@ public struct ComposerView: View {
                     .accessibilityHidden(true)
             }
         }
+        .onChange(of: appFont, initial: true) {
+            viewModel.environmentFont = appFont
+        }
     }
 }
 
@@ -65,6 +71,7 @@ private struct ComposerTextViewRepresentable: UIViewRepresentable {
     let pasteHandler: (([NSItemProvider]) -> Void)?
     // Passed so that SwiftUI measures the view again when they change.
     let contentHeight: CGFloat
+    let layoutRevision: Int
     let isMaximised: Bool
 
     func makeUIView(context: Context) -> ComposerTextView {

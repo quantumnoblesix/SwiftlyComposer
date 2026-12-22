@@ -70,3 +70,34 @@ import Testing
         #expect(m.debugMarkup == "xa\n- <b>b</b>\nc|")
     }
 }
+
+@Suite struct CharacterLimitTests {
+    @Test func typingStopsAtTheLimit() {
+        var m = ComposerModel()
+        m.characterLimit = 5
+        m.type("hello world")
+        #expect(m.plainText == "hello")
+        #expect(m.characterCount == 5)
+    }
+
+    @Test func pasteIsTruncated() {
+        var m = model("ab|")
+        m.characterLimit = 4
+        m.replaceText("cdef")
+        #expect(m.debugMarkup == "abcd|")
+    }
+
+    @Test func replacingFreesRoom() {
+        var m = model("{abc}|")
+        m.characterLimit = 3
+        m.replaceText("xyz!")
+        #expect(m.plainText == "xyz")
+    }
+
+    @Test func deletingIsAlwaysAllowed() {
+        var m = model("abc|")
+        m.characterLimit = 2
+        m.backspace()
+        #expect(m.plainText == "ab")
+    }
+}

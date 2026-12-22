@@ -19,6 +19,17 @@ public struct ComposerModel: Sendable {
     /// Extra prefixes that start a suggestion, e.g. `["!", "++"]`.
     public var customSuggestionPatterns: [String] = []
 
+    /// The most characters the content may have; typing and pasting stop at
+    /// the limit. `nil` for no limit.
+    public var characterLimit: Int?
+
+    /// The number of characters of the content, as counted against ``characterLimit``.
+    public var characterCount: Int { document.plainText.count }
+
+    /// Markdown shortcuts converted while typing. Set to `[]` for manual
+    /// formatting only.
+    public var autoFormatting: AutoFormatting = .all
+
     public init(document: Document = Document(), selection: TextRange? = nil) {
         self.document = document
         self.selection = (selection ?? .cursor(document.length)).clamped(to: document.length)
@@ -73,7 +84,12 @@ public struct ComposerModel: Sendable {
     @discardableResult
     public mutating func replaceText(in range: TextRange, with text: String) -> ComposerUpdate {
         let range = range.clamped(to: document.length)
-        let text = text.normalizingLineEndings()
+        var text = text.normalizingLineEndings()
+        if let characterLimit, !text.isEmpty {
+            let removed = document.slice(range).plainText.count
+            let available = max(0, characterLimit - (characterCount - removed))
+            if text.count > available { text = String(text.prefix(available)) }
+        }
         guard !(range.isEmpty && text.isEmpty) else { return makeUpdate(.keep) }
 
         let kind: History.EditKind
@@ -107,6 +123,9 @@ public struct ComposerModel: Sendable {
         selection = .cursor(cursor)
         pendingFormats = [:]
         history.didEdit(kind, cursor: cursor, endsGroup: kind == .typing && text.last?.isWhitespace == true)
+        if kind == .typing, let character = text.first, let update = autoFormat(afterTyping: character) {
+            return update
+        }
         return makeUpdate(.replaceAll(document, selection: selection))
     }
 
@@ -175,6 +194,10 @@ public struct ComposerModel: Sendable {
             removeText(in: selection)
             selection = .cursor(selection.start)
         }
+        if autoFormatCodeFence() {
+            return makeUpdate(.replaceAll(document, selection: selection))
+        }
+
         let location = document.location(of: selection.start)
         let paragraph = document.paragraphs[location.paragraph]
 

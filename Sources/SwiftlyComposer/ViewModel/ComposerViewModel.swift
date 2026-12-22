@@ -39,12 +39,47 @@ public final class ComposerViewModel {
     public var maxCompressedHeight: CGFloat
     public var maxExpandedHeight: CGFloat
 
+    /// The look of the composer: text, chrome, icons and strings.
+    public var theme: ComposerTheme {
+        didSet {
+            textView.formatTitles = theme.strings.formatMenuTitles
+            sync.rerender()
+        }
+    }
+
+    /// The look of the text inside the field: `theme.text`, with the app's
+    /// font if the theme doesn't choose one.
     public var style: ComposerStyle {
-        didSet { sync.rerender() }
+        get { theme.text.resolved(environmentFont: environmentFont) }
+        set { theme.text = newValue }
+    }
+
+    /// The theme as drawn, with the app's font in place of fonts the theme doesn't choose.
+    var resolvedTheme: ComposerTheme {
+        theme.resolved(environmentFont: environmentFont)
+    }
+
+    /// The font the app set with SwiftUI's `font(_:)` around the composer (iOS 26 and later).
+    var environmentFont: UIFont? {
+        didSet {
+            guard environmentFont != oldValue, !theme.text.isFontCustomised else { return }
+            sync.rerender()
+        }
     }
 
     public var mentionRenderer: any MentionRenderer {
         didSet { sync.rerender() }
+    }
+
+    /// How links are recognised as mentions when content is loaded or pasted, in
+    /// order. ``MentionRule/defaults`` (Matrix permalinks) unless set; append your own
+    /// rules to keep them, or replace the list. Setting it replaces ``mentionDetector``.
+    ///
+    /// ```swift
+    /// composer.mentionRules.append(.urlPrefix("https://chat.example.com/u/", kind: .user))
+    /// ```
+    public var mentionRules: [MentionRule] = MentionRule.defaults {
+        didSet { mentionDetector = MentionRules(mentionRules) }
     }
 
     /// Turns permalinks into mentions when content is loaded.
@@ -62,6 +97,79 @@ public final class ComposerViewModel {
         }
     }
 
+    // MARK: Composer bar state
+
+    /// Whether the message is new, a reply or an edit; ``ComposerBar`` shows a banner for replies and edits.
+    public internal(set) var mode: ComposerMode = .newMessage
+
+    /// Shows the formatting toolbar in ``ComposerBar``.
+    public var isFormattingToolbarVisible = false
+
+    /// What Return on the software keyboard does. With `.send`, Shift-Return
+    /// on a hardware keyboard still starts a new paragraph.
+    public var returnKeyBehavior: ReturnKeyBehavior = .newline {
+        didSet { textView.returnKeyBehavior = returnKeyBehavior }
+    }
+
+    /// The most characters a message may have; ``ComposerBar`` shows a counter near it.
+    public var characterLimit: Int? {
+        get { model.characterLimit }
+        set { model.characterLimit = newValue }
+    }
+
+    /// Set to `false` while the app can't send (for example, the room is read-only).
+    public var isSendingAllowed = true
+
+    /// Markdown shortcuts converted while typing; `[]` for manual formatting only.
+    public var autoFormatting: AutoFormatting {
+        get { model.autoFormatting }
+        set { model.autoFormatting = newValue }
+    }
+
+    // MARK: Voice messages
+
+    /// Records voice messages; ``ComposerBar`` shows a microphone button while
+    /// the field is empty when it is set. Use ``AudioRecorder`` or your own.
+    @ObservationIgnored public var voiceRecorder: (any VoiceMessageRecorder)? {
+        didSet { hasVoiceRecorder = voiceRecorder != nil }
+    }
+    /// Whether a recorder is set (observable mirror of ``voiceRecorder``).
+    public internal(set) var hasVoiceRecorder = false
+    /// How the microphone button records. `.hold` (the default) works like WhatsApp and
+    /// Telegram: a tap records hands-free, holding records until release. `.tap` only taps.
+    public var voiceRecordingGesture: VoiceRecordingGesture = .hold
+    /// Whether a held recording was locked to continue hands-free.
+    public internal(set) var isVoiceRecordingLocked = false
+    /// Whether the microphone has been held longer than a tap, so the hold controls
+    /// show (a tap records hands-free without them flashing first).
+    var isVoiceHoldShown = false
+    /// While holding to record: how far the finger moved towards cancelling (0–1) and locking (0–1).
+    var voiceCancelProgress: CGFloat = 0
+    var voiceLockProgress: CGFloat = 0
+    /// Recording stops by itself after this long.
+    public var maximumVoiceMessageDuration: TimeInterval = 300
+    public internal(set) var voiceState: VoiceRecordingState = .idle
+    /// How long the current recording is.
+    public internal(set) var voiceElapsed: TimeInterval = 0
+    /// Recent input levels for the live waveform, oldest first (about 20 a second).
+    public internal(set) var voiceLevels: [Float] = []
+    /// The last recording error, e.g. a denied microphone; ``ComposerBar`` shows an alert.
+    public var voiceError: VoiceRecordingError?
+    @ObservationIgnored var voiceTicker: Task<Void, Never>?
+    /// The tap felt when recording starts; replaced in tests.
+    @ObservationIgnored var playRecordingStartHaptic: @MainActor () -> Void = {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+    }
+    @ObservationIgnored let voicePlayer = VoicePlayer()
+
+    /// Receives messages from ``send()``; ``ComposerBar`` sets it from its `onSend`.
+    @ObservationIgnored public var onSend: ((ComposerMessage) -> Void)?
+
+    /// The content before editing started, restored by ``cancelMode()``.
+    @ObservationIgnored private var draftBeforeEditing: ComposerDraft?
+    /// The Markdown of the message being edited, to tell whether it changed.
+    private var originalEditMarkdown: String?
+
     /// The text view. Use it for things the view model doesn't cover, such as
     /// `inputAccessoryView` or `returnKeyType`.
     @ObservationIgnored public let textView: ComposerTextView
@@ -69,16 +177,19 @@ public final class ComposerViewModel {
 
     /// The measured height of the content, which drives the view's size.
     var contentHeight: CGFloat = 0
+    /// Bumped when the text's layout changes without its height changing in
+    /// ``contentHeight``'s terms (the room for the button row), so the view measures again.
+    var layoutRevision = 0
 
     public init(
-        style: ComposerStyle = .standard,
+        theme: ComposerTheme = .default,
         mentionRenderer: any MentionRenderer = PillMentionRenderer(),
         minHeight: CGFloat = 22,
         maxCompressedHeight: CGFloat = 200,
         maxExpandedHeight: CGFloat = 300
     ) {
         self.model = ComposerModel()
-        self.style = style
+        self.theme = theme
         self.mentionRenderer = mentionRenderer
         self.minHeight = minHeight
         self.maxCompressedHeight = maxCompressedHeight
@@ -86,6 +197,8 @@ public final class ComposerViewModel {
         self.textView = ComposerTextView()
         textView.delegate = sync
         textView.handler = sync
+        textView.formatTitles = theme.strings.formatMenuTitles
+        textView.returnKeyBehavior = returnKeyBehavior
         sync.render(model.setContent(Document()))
     }
 
@@ -103,7 +216,7 @@ public final class ComposerViewModel {
     /// Who the content mentions, for `m.mentions`.
     public var mentionsState: MentionsState {
         isPlainTextMode
-            ? Document(markdown: plainText, mentionDetector: model.mentionDetector).mentionsState
+            ? Document(markdown: plainText, mentionDetector: model.mentionDetector).mentionsState(using: model.mentionDetector)
             : model.mentionsState
     }
 
@@ -157,8 +270,106 @@ public final class ComposerViewModel {
         sync.perform { $0.replaceText(of: suggestion, with: text, appendSpace: appendSpace) }
     }
 
+    /// Completes a typed suggestion, e.g. with a row chosen from a suggestion list.
+    public func complete(_ suggestion: SuggestionPattern, with completion: ComposerSuggestionItem.Completion) {
+        switch completion {
+        case .mention(let mention): insertMention(mention, replacing: suggestion)
+        case .atRoom: insertAtRoomMention(replacing: suggestion)
+        case .text(let text): replaceText(of: suggestion, with: text)
+        case .command(let name): setCommand(name)
+        case .custom(let run): run(self, suggestion)
+        }
+    }
+
     public func setCommand(_ name: String) {
         sync.perform { $0.setCommand(name) }
+    }
+
+    // MARK: - Reply, edit and send
+
+    /// Replies to a message; the bar shows a banner until sending or ``cancelMode()``.
+    public func startReply(_ reply: ComposerReply) {
+        if case .edit = mode { cancelMode() }
+        mode = .reply(reply)
+        focus()
+    }
+
+    /// Edits a message: saves the current draft and loads `html` into the composer.
+    public func startEditing(_ edit: ComposerEdit, html: String) {
+        if case .edit = mode {} else { draftBeforeEditing = draft }
+        mode = .edit(edit)
+        setContent(html: html)
+        originalEditMarkdown = model.markdown
+        focus()
+    }
+
+    /// Leaves reply or edit mode. Leaving an edit restores the draft from before it.
+    public func cancelMode() {
+        if case .edit = mode, let saved = draftBeforeEditing {
+            restore(saved)
+        }
+        draftBeforeEditing = nil
+        originalEditMarkdown = nil
+        mode = .newMessage
+    }
+
+    /// Whether ``send()`` would send: there is text, sending is allowed and an
+    /// edit has changed something.
+    public var canSend: Bool {
+        guard isSendingAllowed else { return false }
+        let text = isPlainTextMode ? plainText : model.plainText
+        guard text.contains(where: { !$0.isWhitespace }) else { return false }
+        if case .edit = mode, let originalEditMarkdown {
+            return (isPlainTextMode ? plainText : model.markdown) != originalEditMarkdown
+        }
+        return true
+    }
+
+    /// Passes the content to ``onSend`` and empties the composer. An unchanged
+    /// edit just leaves edit mode. During a voice recording, finishes and sends it.
+    public func send() {
+        switch voiceState {
+        case .preview(let voiceMessage):
+            voicePlayer.stop()
+            onSend?(.voice(voiceMessage, mode: mode))
+            voiceState = .idle
+            mode = .newMessage
+            return
+        case .recording, .paused:
+            Task { await stopAndSendVoiceRecording() }
+            return
+        case .idle:
+            break
+        }
+        if case .edit = mode, !canSend, isSendingAllowed {
+            cancelMode()
+            return
+        }
+        guard canSend else { return }
+        sync.commitInput()
+        onSend?(.text(content, mentions: mentionsState, mode: mode))
+        clear()
+        draftBeforeEditing = nil
+        originalEditMarkdown = nil
+        mode = .newMessage
+    }
+
+    // MARK: - Drafts
+
+    /// The content as a draft to save, e.g. when leaving the screen.
+    public var draft: ComposerDraft {
+        isPlainTextMode
+            ? ComposerDraft(html: nil, markdown: plainText)
+            : ComposerDraft(html: model.document.isEmpty && model.document.paragraphs.count == 1 ? nil : model.html, markdown: model.markdown)
+    }
+
+    /// Loads a saved draft.
+    public func restore(_ draft: ComposerDraft) {
+        if let html = draft.html {
+            setContent(html: html)
+        } else {
+            setContent(markdown: draft.markdown)
+        }
     }
 
     // MARK: - Focus
@@ -175,6 +386,26 @@ public final class ComposerViewModel {
 
     /// The height for a width: the content's height between ``minHeight`` and
     /// ``maxCompressedHeight``, or ``maxExpandedHeight`` when maximised.
+    /// How tall the text is at `width`, measured apart from the text view (so without
+    /// the room kept for the button row).
+    func textHeight(forWidth width: CGFloat) -> CGFloat {
+        guard width > 0 else { return 0 }
+        let bounds = textView.attributedText.boundingRect(
+            with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            context: nil
+        )
+        return ceil(bounds.height)
+    }
+
+    /// Room kept below the text for the bar's buttons, or 0 when they sit beside it.
+    func setBottomButtonRow(_ height: CGFloat) {
+        guard textView.bottomButtonRow != height else { return }
+        textView.bottomButtonRow = height
+        layoutRevision &+= 1
+        sync.updateContentHeight()
+    }
+
     func height(forWidth width: CGFloat) -> CGFloat {
         if isMaximised { return maxExpandedHeight }
         let fitting = textView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height

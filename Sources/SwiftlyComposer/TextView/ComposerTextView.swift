@@ -8,10 +8,13 @@ protocol ComposerTextViewHandler: AnyObject {
     func apply(_ action: ComposerAction)
     func inputDidCommit()
     func handleReturn() -> Bool
+    func insertNewline()
+    func handleEscape() -> Bool
     func handleBackspaceAtParagraphStart() -> Bool
     func paste(from pasteboard: UIPasteboard)
     func copySelection(to pasteboard: UIPasteboard, cut: Bool) -> Bool
     func traitsDidChange()
+    var actionStates: [ComposerAction: ActionState] { get }
     var canUndo: Bool { get }
     var canRedo: Bool { get }
     func undo()
@@ -21,12 +24,20 @@ protocol ComposerTextViewHandler: AnyObject {
 /// The TextKit 2 text view behind the composer.
 ///
 /// It draws list markers and block decorations through
-/// ``ComposerLayoutFragment``, routes ⌘B/⌘I/⌘U, undo, copy and paste to the
+/// a custom TextKit layout fragment, routes ⌘B/⌘I/⌘U, undo, copy and paste to the
 /// composer model, and offers custom key commands.
 public final class ComposerTextView: UITextView {
     weak var handler: ComposerTextViewHandler?
 
     var composerKeyCommands: [ComposerKeyCommand] = []
+
+    /// With `.send`, Return sends and Shift-Return starts a new paragraph.
+    var returnKeyBehavior: ReturnKeyBehavior = .newline {
+        didSet {
+            returnKeyType = returnKeyBehavior == .send ? .send : .default
+            if isFirstResponder { reloadInputViews() }
+        }
+    }
     /// Receives pasted images, videos and files. Text is always pasted into the composer.
     var pasteHandler: (([NSItemProvider]) -> Void)?
     var isPlainTextMode = false
@@ -64,6 +75,17 @@ public final class ComposerTextView: UITextView {
         }
     }
 
+    // MARK: - Room for buttons under the text
+
+    /// Empty space kept below the text for buttons drawn over it, as the unified bar
+    /// style does once text wraps: every line stays above the buttons.
+    var bottomButtonRow: CGFloat = 0 {
+        didSet {
+            guard bottomButtonRow != oldValue else { return }
+            textContainerInset.bottom = bottomButtonRow
+        }
+    }
+
     public override func layoutSubviews() {
         super.layoutSubviews()
         guard trailingDecoration != nil else {
@@ -89,7 +111,23 @@ public final class ComposerTextView: UITextView {
             keyCommand.wantsPriorityOverSystemBehavior = true
             return keyCommand
         }
-        return (super.keyCommands ?? []) + commands
+        var builtIn: [UIKeyCommand] = []
+        if returnKeyBehavior == .send {
+            let newline = UIKeyCommand(input: "\r", modifierFlags: .shift, action: #selector(handleShiftReturn))
+            newline.wantsPriorityOverSystemBehavior = true
+            builtIn.append(newline)
+        }
+        let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(handleEscapeKey))
+        builtIn.append(escape)
+        return (super.keyCommands ?? []) + builtIn + commands
+    }
+
+    @objc private func handleShiftReturn() {
+        handler?.insertNewline()
+    }
+
+    @objc private func handleEscapeKey() {
+        _ = handler?.handleEscape()
     }
 
     @objc private func handleKeyCommand(_ keyCommand: UIKeyCommand) {
@@ -103,10 +141,19 @@ public final class ComposerTextView: UITextView {
     // as programmatic `insertText(_:)`.
 
     public override func insertText(_ text: String) {
-        if text == "\n", markedTextRange == nil, handler?.handleReturn() == true {
+        if text == "\n", markedTextRange == nil, !isInsertingNewline, handler?.handleReturn() == true {
             return
         }
         super.insertText(text)
+    }
+
+    private var isInsertingNewline = false
+
+    /// Inserts a newline without treating it as Return (plain-text mode with Return to send).
+    func insertTextIgnoringReturnHandling(_ text: String) {
+        isInsertingNewline = true
+        defer { isInsertingNewline = false }
+        insertText(text)
     }
 
     public override func deleteBackward() {
@@ -157,6 +204,44 @@ public final class ComposerTextView: UITextView {
     public override func toggleUnderline(_ sender: Any?) {
         isPlainTextMode ? super.toggleUnderline(sender) : handler?.apply(.underline)
     }
+
+    // MARK: - Edit menu
+
+    /// Replaces UIKit's bold/italic/underline items with a "Format" submenu
+    /// that covers every inline format and shows which ones are active.
+    public override func editMenu(for textRange: UITextRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
+        guard !isPlainTextMode, let handler else {
+            return super.editMenu(for: textRange, suggestedActions: suggestedActions)
+        }
+        let states = handler.actionStates
+        let formats: [(ComposerAction, String, String)] = [
+            (.bold, formatTitles.bold, "bold"),
+            (.italic, formatTitles.italic, "italic"),
+            (.underline, formatTitles.underline, "underline"),
+            (.strikethrough, formatTitles.strikethrough, "strikethrough"),
+            (.inlineCode, formatTitles.inlineCode, "chevron.left.forwardslash.chevron.right"),
+        ]
+        let actions = formats.map { action, title, symbol in
+            let state = states[action] ?? .disabled
+            return UIAction(
+                title: title,
+                image: UIImage(systemName: symbol),
+                attributes: state == .disabled ? .disabled : [],
+                state: state == .reversed ? .on : .off
+            ) { [weak self] _ in
+                self?.handler?.apply(action)
+            }
+        }
+        let format = UIMenu(title: formatTitles.menu, image: UIImage(systemName: "textformat"), children: actions)
+        let others = suggestedActions.filter { element in
+            guard let menu = element as? UIMenu else { return true }
+            return menu.identifier != .textStyle && menu.identifier != .format
+        }
+        return UIMenu(children: others + [format])
+    }
+
+    /// Titles of the edit menu's "Format" submenu.
+    var formatTitles = FormatMenuTitles()
 
     // MARK: - Pasteboard
 
@@ -212,6 +297,16 @@ public final class ComposerTextView: UITextView {
     public override var undoManager: UndoManager? {
         isPlainTextMode ? plainUndoManager : richUndoManager
     }
+}
+
+/// Titles of the edit menu's "Format" submenu; set through ``ComposerStrings``.
+struct FormatMenuTitles {
+    var menu = "Format"
+    var bold = "Bold"
+    var italic = "Italic"
+    var underline = "Underline"
+    var strikethrough = "Strikethrough"
+    var inlineCode = "Code"
 }
 
 /// Forwards undo and redo to the composer model and ignores UIKit's own
