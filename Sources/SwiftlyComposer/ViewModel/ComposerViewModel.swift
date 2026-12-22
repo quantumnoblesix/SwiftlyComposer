@@ -156,6 +156,10 @@ public final class ComposerViewModel {
     /// The last recording error, e.g. a denied microphone; ``ComposerBar`` shows an alert.
     public var voiceError: VoiceRecordingError?
     @ObservationIgnored var voiceTicker: Task<Void, Never>?
+    /// The tap felt when recording starts; replaced in tests.
+    @ObservationIgnored var playRecordingStartHaptic: @MainActor () -> Void = {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+    }
     @ObservationIgnored let voicePlayer = VoicePlayer()
 
     /// Receives messages from ``send()``; ``ComposerBar`` sets it from its `onSend`.

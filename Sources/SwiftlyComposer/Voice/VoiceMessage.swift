@@ -24,6 +24,12 @@ public struct VoiceMessage: Hashable, Sendable {
 @MainActor
 public protocol VoiceMessageRecorder: AnyObject {
     /// Asks for microphone access if needed and starts recording.
+    ///
+    /// iOS silences haptics while the microphone is in use. To feel the composer's
+    /// haptics for pausing, locking and cancelling, call
+    /// `setAllowHapticsAndSystemSoundsDuringRecording(true)` on your audio session,
+    /// as ``AudioRecorder`` does.
+    ///
     /// Throws ``VoiceRecordingError/permissionDenied`` without access.
     func start() async throws
     /// The input level between 0 and 1; called about twenty times a second while recording.

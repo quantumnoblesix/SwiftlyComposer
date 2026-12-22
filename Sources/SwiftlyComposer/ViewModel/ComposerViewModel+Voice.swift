@@ -5,13 +5,15 @@ extension ComposerViewModel {
     /// Starts recording a voice message with ``voiceRecorder``.
     public func startVoiceRecording() async {
         guard let voiceRecorder, voiceState == .idle else { return }
+        // Before the microphone opens: iOS silences haptics while recording unless the
+        // recorder's audio session allows them, and this way it isn't recorded either.
+        playRecordingStartHaptic()
         do {
             try await voiceRecorder.start()
         } catch {
             report(error)
             return
         }
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         // A voice message has no text to format.
         isFormattingToolbarVisible = false
         voiceElapsed = 0

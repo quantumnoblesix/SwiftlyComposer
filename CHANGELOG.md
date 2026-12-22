@@ -45,6 +45,7 @@ All notable changes to this project are documented here. The project follows
 ### Fixes
 - Holding the microphone and sliding up didn't record in the default setup: the default gesture was `.tap`, which doesn't hold. `.hold` is now the default (a tap records hands-free, a hold records until release).
 - Starting a voice message hides the formatting toolbar.
+- Haptics can be felt when a recording starts, pauses, locks or is cancelled: iOS silences them while the microphone is in use, so the start haptic now plays just before it opens and `AudioRecorder` allows haptics while recording (custom recorders can do the same).
 - During hands-free recording the field row is replaced rather than hidden underneath, so neither touches nor VoiceOver reach the hidden text view.
 - Glass is drawn behind the field: wrapping the text view in `glassEffect` made SwiftUI re-host it while focused and hang.
 

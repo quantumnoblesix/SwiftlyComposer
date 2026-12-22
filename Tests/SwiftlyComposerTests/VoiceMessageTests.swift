@@ -26,7 +26,10 @@ final class FakeRecorder: VoiceMessageRecorder {
         resumed += 1
     }
 
+    var onStart: (() -> Void)?
+
     func start() async throws {
+        onStart?()
         if denies { throw VoiceRecordingError.permissionDenied }
     }
 
@@ -358,6 +361,34 @@ final class FakeRecorder: VoiceMessageRecorder {
 
     @Test func holdIsTheDefaultGesture() {
         #expect(ComposerViewModel().voiceRecordingGesture == .hold)
+    }
+
+    // MARK: Haptics
+
+    @Test func startHapticPlaysOnceBeforeTheMicrophoneOpens() async {
+        let composer = makeComposer()
+        let recorder = FakeRecorder()
+        composer.voiceRecorder = recorder
+        var events: [String] = []
+        composer.playRecordingStartHaptic = { events.append("haptic") }
+        recorder.onStart = { events.append("microphone") }
+        await composer.startVoiceRecording()
+        // Already recording: nothing starts, nothing is felt.
+        await composer.startVoiceRecording()
+        #expect(events == ["haptic", "microphone"])
+        composer.deleteVoiceRecording()
+    }
+
+    @Test func builtInRecorderAllowsHapticsOnlyWhileRecording() throws {
+        let session = AVAudioSession.sharedInstance()
+        let before = session.allowHapticsAndSystemSoundsDuringRecording
+        let recorder = AudioRecorder()
+        try recorder.prepareSession()
+        #expect(session.allowHapticsAndSystemSoundsDuringRecording)
+        // Resuming after a pause prepares again; the app's setting is still remembered.
+        try recorder.prepareSession()
+        recorder.endSession()
+        #expect(session.allowHapticsAndSystemSoundsDuringRecording == before)
     }
 }
 #endif

@@ -13,6 +13,8 @@ public final class AudioRecorder: VoiceMessageRecorder {
     private var segments: [URL] = []
     private var finishedDuration: TimeInterval = 0
     private var levels: [Float] = []
+    /// The app's own setting, put back when recording ends.
+    private var allowedHapticsBefore: Bool?
 
     /// - Parameter directory: Where recordings are written; the temporary directory by default.
     public init(directory: URL = FileManager.default.temporaryDirectory) {
@@ -61,7 +63,7 @@ public final class AudioRecorder: VoiceMessageRecorder {
         let result = message(at: file)
         segments = []
         finishedDuration = 0
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        endSession()
         return result
     }
 
@@ -70,15 +72,34 @@ public final class AudioRecorder: VoiceMessageRecorder {
         recorder?.deleteRecording()
         recorder = nil
         discardSegments()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        endSession()
     }
 
     // MARK: - Segments
 
-    private func startSegment() throws {
+    /// Sets the audio session up for recording, with haptics allowed meanwhile.
+    func prepareSession() throws {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
-        try session.setActive(true)
+        if allowedHapticsBefore == nil {
+            allowedHapticsBefore = session.allowHapticsAndSystemSoundsDuringRecording
+        }
+        // Only a nicety: recording goes on without it.
+        try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
+    }
+
+    func endSession() {
+        let session = AVAudioSession.sharedInstance()
+        if let allowedHapticsBefore {
+            try? session.setAllowHapticsAndSystemSoundsDuringRecording(allowedHapticsBefore)
+        }
+        allowedHapticsBefore = nil
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    private func startSegment() throws {
+        try prepareSession()
+        try AVAudioSession.sharedInstance().setActive(true)
         let settings: [String: Any] = [
             AVFormatIDKey: kAudioFormatMPEG4AAC,
             AVSampleRateKey: 44_100,
