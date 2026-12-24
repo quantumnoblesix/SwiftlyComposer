@@ -5,21 +5,59 @@ import UIKit
 ///
 /// The string's characters are exactly ``Document/renderedText``: list
 /// markers and block decorations travel as a ``BlockDecoration`` attribute
-/// and are drawn by ``ComposerLayoutFragment``, and each mention is one
-/// attachment character.
+/// and are drawn by ``ComposerLayoutFragment``, and each mention or custom
+/// emoji is one attachment character.
 @MainActor
 struct ComposerRenderer {
     var style: ComposerStyle
     var mentionRenderer: any MentionRenderer
     var traitCollection: UITraitCollection
-    /// Reuses pill attachments between renders, so unchanged mentions keep
+    /// Reuses attachments between renders, so unchanged mentions and emoji keep
     /// equal attributes and the text view isn't edited for them.
     var attachmentCache: MentionAttachmentCache?
+    var customEmojiRenderer: any CustomEmojiRenderer
+    /// Called when the image of an emoji has loaded, after the emoji was dropped from
+    /// ``attachmentCache``. Render the document again to show the image.
+    var onCustomEmojiChange: (@MainActor () -> Void)?
 
-    private func attachment(for mention: Mention) -> NSTextAttachment {
-        if let cached = attachmentCache?.attachments[mention] { return cached }
-        let attachment = mentionRenderer.attachment(for: mention, style: style, traitCollection: traitCollection)
-        attachmentCache?.attachments[mention] = attachment
+    init(
+        style: ComposerStyle,
+        mentionRenderer: any MentionRenderer,
+        traitCollection: UITraitCollection,
+        attachmentCache: MentionAttachmentCache? = nil,
+        customEmojiRenderer: any CustomEmojiRenderer = ImageCustomEmojiRenderer(),
+        onCustomEmojiChange: (@MainActor () -> Void)? = nil
+    ) {
+        self.style = style.compatible(with: traitCollection)
+        self.mentionRenderer = mentionRenderer
+        self.traitCollection = traitCollection
+        self.attachmentCache = attachmentCache
+        self.customEmojiRenderer = customEmojiRenderer
+        self.onCustomEmojiChange = onCustomEmojiChange
+    }
+
+    /// The attachment for a mention or custom emoji. `nil` for other content.
+    private func attachment(for inline: Inline, headingLevel: Int?) -> NSTextAttachment? {
+        let key = MentionAttachmentCache.Key(inline: inline, headingLevel: headingLevel)
+        if let cached = attachmentCache?.attachments[key] { return cached }
+        let style = style.applied(toHeading: headingLevel)
+        let attachment: NSTextAttachment
+        switch inline {
+        case .text, .lineBreak:
+            return nil
+        case .mention(let mention):
+            attachment = mentionRenderer.attachment(for: mention, style: style, traitCollection: traitCollection)
+        case .customEmoji(let emoji):
+            attachment = customEmojiRenderer.attachment(
+                for: emoji,
+                style: style,
+                traitCollection: traitCollection
+            ) { [weak attachmentCache, onCustomEmojiChange] in
+                attachmentCache?.removeAttachments(for: emoji)
+                onCustomEmojiChange?()
+            }
+        }
+        attachmentCache?.attachments[key] = attachment
         return attachment
     }
 
@@ -28,26 +66,30 @@ struct ComposerRenderer {
         let directions = rightToLeftDirections(in: document)
         for (index, paragraph) in document.paragraphs.enumerated() {
             let paragraphAttributes = self.paragraphAttributes(in: document, at: index, isRightToLeft: directions[index])
+            let headingLevel = paragraph.headingLevel
             for inline in paragraph.inlines {
                 switch inline {
                 case .text(let string, let textStyle):
-                    let attributes = textAttributes(for: textStyle, inCodeBlock: paragraph.isCodeBlock)
+                    let attributes = textAttributes(for: textStyle, inCodeBlock: paragraph.isCodeBlock, headingLevel: headingLevel)
                         .merging(paragraphAttributes) { _, new in new }
                     result.append(NSAttributedString(string: string, attributes: attributes))
                 case .lineBreak:
-                    let attributes = textAttributes(for: .plain, inCodeBlock: paragraph.isCodeBlock)
+                    let attributes = textAttributes(for: .plain, inCodeBlock: paragraph.isCodeBlock, headingLevel: headingLevel)
                         .merging(paragraphAttributes) { _, new in new }
                     result.append(NSAttributedString(string: String(Inline.lineBreakCharacter), attributes: attributes))
-                case .mention(let mention):
-                    let attachment = attachment(for: mention)
+                case .mention, .customEmoji:
+                    guard let attachment = attachment(for: inline, headingLevel: headingLevel) else { continue }
                     let string = NSMutableAttributedString(attachment: attachment)
-                    let attributes = textAttributes(for: .plain, inCodeBlock: false).merging(paragraphAttributes) { _, new in new }
+                    var textStyle = TextStyle.plain
+                    textStyle.spoiler = inline.spoiler
+                    let attributes = textAttributes(for: textStyle, inCodeBlock: false, headingLevel: headingLevel)
+                        .merging(paragraphAttributes) { _, new in new }
                     string.addAttributes(attributes, range: NSRange(location: 0, length: string.length))
                     result.append(string)
                 }
             }
             if index < document.paragraphs.count - 1 {
-                let attributes = textAttributes(for: .plain, inCodeBlock: paragraph.isCodeBlock)
+                let attributes = textAttributes(for: .plain, inCodeBlock: paragraph.isCodeBlock, headingLevel: headingLevel)
                     .merging(paragraphAttributes) { _, new in new }
                 result.append(NSAttributedString(string: "\n", attributes: attributes))
             }
@@ -61,7 +103,7 @@ struct ComposerRenderer {
         let paragraph = model.document.paragraphs[index]
         var style = model.typingStyle
         style.link = nil
-        return textAttributes(for: style, inCodeBlock: paragraph.isCodeBlock)
+        return textAttributes(for: style, inCodeBlock: paragraph.isCodeBlock, headingLevel: paragraph.headingLevel)
             .merging(paragraphAttributes(in: model.document, at: index)) { _, new in new }
     }
 
@@ -75,7 +117,8 @@ struct ComposerRenderer {
 
     // MARK: - Inline attributes
 
-    func textAttributes(for textStyle: TextStyle, inCodeBlock: Bool) -> [NSAttributedString.Key: Any] {
+    func textAttributes(for textStyle: TextStyle, inCodeBlock: Bool, headingLevel: Int? = nil) -> [NSAttributedString.Key: Any] {
+        let style = style.applied(toHeading: headingLevel)
         let formats = textStyle.formats
         let isCode = inCodeBlock || formats.contains(.inlineCode)
         var font = isCode ? style.codeFont : style.font
@@ -98,6 +141,9 @@ struct ComposerRenderer {
         }
         if formats.contains(.inlineCode), !inCodeBlock {
             attributes[.backgroundColor] = style.inlineCodeBackground
+        }
+        if formats.contains(.spoiler) {
+            attributes[.backgroundColor] = style.spoilerBackground
         }
         if let link = textStyle.link {
             attributes[.link] = URL(string: link) ?? link
@@ -166,7 +212,7 @@ struct ComposerRenderer {
             let markerStyle = NSMutableParagraphStyle()
             markerStyle.baseWritingDirection = isRightToLeft ? .rightToLeft : .leftToRight
             marker = NSAttributedString(string: text, attributes: [
-                .font: style.font.withMonospacedDigits(),
+                .font: style.applied(toHeading: paragraph.headingLevel).font.withMonospacedDigits(),
                 .foregroundColor: style.listMarkerColor.resolvedColor(with: traitCollection),
                 .paragraphStyle: markerStyle,
             ])
@@ -261,10 +307,25 @@ struct ComposerRenderer {
     }
 }
 
-/// Pill attachments by mention. Cleared when the style, renderer or traits change.
+/// Attachments of mentions and custom emoji. Cleared when the style, a renderer or the traits change.
 @MainActor
 final class MentionAttachmentCache {
-    var attachments: [Mention: NSTextAttachment] = [:]
+    struct Key: Hashable {
+        /// A mention or a custom emoji.
+        var inline: Inline
+        /// Attachments are larger in a heading.
+        var headingLevel: Int?
+    }
+
+    var attachments: [Key: NSTextAttachment] = [:]
+
+    /// Drops every emoji with the same image, so that they are drawn again.
+    func removeAttachments(for emoji: CustomEmoji) {
+        attachments = attachments.filter { key, _ in
+            guard case .customEmoji(let other) = key.inline else { return true }
+            return other.url != emoji.url
+        }
+    }
 }
 
 extension UIFont {

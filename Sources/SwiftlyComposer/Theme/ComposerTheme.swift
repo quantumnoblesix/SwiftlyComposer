@@ -387,6 +387,8 @@ public struct ComposerStrings {
         case .underline: underline
         case .strikethrough: strikethrough
         case .inlineCode: inlineCode
+        case .spoiler: "Spoiler"
+        case .heading1, .heading2, .heading3, .heading4, .heading5, .heading6: "Heading \(action.headingLevel ?? 1)"
         case .link: link
         case .unorderedList: bulletedList
         case .orderedList: numberedList

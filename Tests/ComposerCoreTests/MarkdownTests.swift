@@ -119,7 +119,7 @@ import Testing
         end
         """
         #expect(Document(markdown: markdown).debugDescription == """
-        Title
+        h1. Title
         > quote
         > - item
         5. five

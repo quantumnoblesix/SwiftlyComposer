@@ -2,7 +2,8 @@
 import UIKit
 
 /// Draws mentions. A mention is always one attachment character, so the
-/// renderer returns an attachment, typically a pill.
+/// renderer returns an attachment, typically a pill. In a heading, the font of
+/// `style` is the heading's.
 @MainActor
 public protocol MentionRenderer {
     func attachment(for mention: Mention, style: ComposerStyle, traitCollection: UITraitCollection) -> NSTextAttachment

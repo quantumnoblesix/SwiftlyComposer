@@ -2,6 +2,7 @@
 /// need it.
 indirect enum Block: Equatable {
     case paragraph([Inline])
+    case heading(level: Int, [Inline])
     case quote([Block])
     /// A list; each item is a list of blocks.
     case list(ListStyle, start: Int, items: [[Block]])
@@ -21,7 +22,7 @@ enum BlockTree {
         while index < paragraphs.endIndex {
             let paragraph = paragraphs[index]
             guard depth < paragraph.containers.count else {
-                blocks.append(.paragraph(paragraph.inlines))
+                blocks.append(paragraph.headingLevel.map { .heading(level: $0, paragraph.inlines) } ?? .paragraph(paragraph.inlines))
                 index += 1
                 continue
             }

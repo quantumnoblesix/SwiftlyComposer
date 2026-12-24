@@ -7,7 +7,7 @@ extension ComposerModel {
         if paragraphs.allSatisfy(\.isCodeBlock) || activeFormats.contains(.inlineCode) {
             return .disabled
         }
-        if !selection.isEmpty, containsMention(in: selection) {
+        if !selection.isEmpty, containsAtom(in: selection) {
             return .disabled
         }
         if let link = links(touching: selection).first {
@@ -152,16 +152,15 @@ extension ComposerModel {
         return result
     }
 
-    func containsMention(in range: TextRange) -> Bool {
+    /// Whether `range` contains a mention or a custom emoji.
+    func containsAtom(in range: TextRange) -> Bool {
         let first = document.location(of: range.start)
         let last = document.location(of: range.end)
         for index in first.paragraph...last.paragraph {
             let paragraph = document.paragraphs[index]
             let start = index == first.paragraph ? first.offset : 0
             let end = index == last.paragraph ? last.offset : paragraph.length
-            for case .mention in paragraph.inlines.slice(from: start, to: end) {
-                return true
-            }
+            if paragraph.inlines.slice(from: start, to: end).contains(where: \.isAtom) { return true }
         }
         return false
     }

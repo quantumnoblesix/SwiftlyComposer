@@ -1,13 +1,16 @@
-/// Writes a document as CommonMark (with `~~strikethrough~~` and `<u>underline</u>`).
+/// Writes a document as CommonMark (with `~~strikethrough~~`, `<u>underline</u>`
+/// and `||spoilers||`).
 ///
 /// Paragraphs are separated by a single newline, which ``MarkdownImporter``
 /// reads back as separate paragraphs. Empty paragraphs cannot be expressed in
 /// Markdown and disappear on a round trip.
 ///
-/// - The **editor** flavor round-trips: line breaks are `\` + newline and
-///   mentions are links.
+/// - The **editor** flavor round-trips: line breaks are `\` + newline,
+///   mentions are links, and what Markdown has no syntax for (custom emoji,
+///   spoilers with a reason, line breaks in headings) is HTML.
 /// - The **message** flavor reads well as a plain-text `body`: line breaks are
-///   plain newlines and mentions are their display text.
+///   plain newlines, mentions are their display text, custom emoji are their
+///   `:shortcode:`, and reasons of spoilers are left out.
 enum MarkdownExporter {
     enum Flavor {
         case editor
@@ -23,25 +26,36 @@ enum MarkdownExporter {
 
     private static func render(_ blocks: [Block], flavor: Flavor, inListItem: Bool) -> String {
         var markdown = ""
-        var previous: Block?
+        var previous: (block: Block, markdown: String)?
         for block in blocks {
+            let rendered = render(block, flavor: flavor)
             if let previous {
-                markdown += separator(between: previous, and: block, inListItem: inListItem)
+                // A line with only a tag starts an HTML block, which a blank line ends.
+                markdown += isLoneTag(previous.markdown)
+                    ? "\n\n"
+                    : separator(between: previous.block, and: block, inListItem: inListItem)
             }
-            markdown += render(block, flavor: flavor)
-            previous = block
+            markdown += rendered
+            previous = (block, rendered)
         }
         return markdown
     }
 
-    /// Paragraphs follow each other on the next line. Other blocks need a blank
+    /// Whether the text is a single HTML tag, such as that of a custom emoji.
+    private static func isLoneTag(_ markdown: String) -> Bool {
+        let text = markdown.trimmingWhitespace()
+        return text.hasPrefix("<") && text.firstIndex(of: ">") == text.indices.last
+    }
+
+    /// Paragraphs and headings follow each other on the next line. Other blocks need a blank
     /// line so a following paragraph is not read as a lazy continuation; inside
     /// a list item, a nested list may follow its paragraph directly.
     private static func separator(between previous: Block, and next: Block, inListItem: Bool) -> String {
         switch (previous, next) {
-        case (.paragraph, .paragraph):
+        case (.paragraph, .paragraph), (.paragraph, .heading), (.heading, .paragraph), (.heading, .heading):
             return "\n"
-        case (.paragraph, .list(let style, let start, _)) where inListItem && (style == .unordered || start == 1):
+        case (.paragraph, .list(let style, let start, _)) where inListItem && (style == .unordered || start == 1),
+             (.heading, .list(let style, let start, _)) where inListItem && (style == .unordered || start == 1):
             return "\n"
         default:
             return "\n\n"
@@ -52,6 +66,12 @@ enum MarkdownExporter {
         switch block {
         case .paragraph(let inlines):
             return inlineMarkdown(inlines, flavor: flavor)
+        case .heading(let level, let inlines):
+            let marker = String(repeating: "#", count: level)
+            var content = inlineMarkdown(inlines, flavor: flavor, inHeading: true).trimmingWhitespace()
+            // Markdown drops `#`s that end a heading.
+            if content.hasSuffix("#") { content.insert("\\", at: content.index(before: content.endIndex)) }
+            return content.isEmpty ? marker : "\(marker) \(content)"
         case .quote(let children):
             return prefixLines(of: render(children, flavor: flavor, inListItem: false), first: "> ", rest: "> ")
         case .list(let style, let start, let items):
@@ -83,11 +103,24 @@ enum MarkdownExporter {
     // MARK: - Inline content
 
     private enum Tag: Equatable {
+        case spoiler(Spoiler)
         case link(String)
         case format(InlineFormat)
 
+        /// The tags around an inline, outermost first.
+        static func tags(for inline: Inline, flavor: Flavor) -> [Tag] {
+            var tags: [Tag] = inline.spoiler.map { [.spoiler(flavor == .editor ? $0 : Spoiler())] } ?? []
+            if let style = inline.style {
+                if let link = style.link { tags.append(.link(link)) }
+                tags += style.formats.subtracting([.spoiler]).sorted().map(Tag.format)
+            }
+            return tags
+        }
+
         func open(code: String) -> String {
             switch self {
+            case .spoiler(let spoiler): return spoiler.reason == nil ? "||" : HTMLExporter.spoilerTag(spoiler)
+            case .format(.spoiler): return "||"
             case .link: return "["
             case .format(.bold): return "**"
             case .format(.italic): return "*"
@@ -101,6 +134,7 @@ enum MarkdownExporter {
             switch self {
             case .link(let url): return "](\(MarkdownExporter.destination(url)))"
             case .format(.underline): return "</u>"
+            case .spoiler(let spoiler) where spoiler.reason != nil: return "</span>"
             default: return open(code: code)
             }
         }
@@ -113,15 +147,37 @@ enum MarkdownExporter {
     /// Emits formatting with a stack of open delimiters. Whitespace at the
     /// edges of a run is moved outside the delimiters, because CommonMark
     /// does not treat `** bold **` as emphasis.
-    static func inlineMarkdown(_ inlines: [Inline], flavor: Flavor) -> String {
+    static func inlineMarkdown(_ inlines: [Inline], flavor: Flavor, inHeading: Bool = false) -> String {
         var markdown = ""
         var openTags: [Tag] = []
         var codeContent = ""
         var pendingWhitespace = ""
 
+        func appendDelimiter(_ delimiter: String) {
+            // A literal `|` must not run into the `||` of a spoiler.
+            if delimiter == "||", markdown.hasSuffix("|"),
+               markdown.dropLast().reversed().prefix(while: { $0 == "\\" }).count.isMultiple(of: 2) {
+                markdown.insert("\\", at: markdown.index(before: markdown.endIndex))
+            }
+            markdown += delimiter
+        }
+
         func closeTags(downTo count: Int) {
             while openTags.count > count {
-                markdown += openTags.removeLast().close(code: codeContent)
+                appendDelimiter(openTags.removeLast().close(code: codeContent))
+            }
+        }
+
+        /// Closes and opens tags, with the whitespace between two runs outside of both.
+        func switchTags(to tags: [Tag], leading: String = "", code: String? = nil) {
+            let common = zip(openTags, tags).prefix { $0 == $1 }.count
+            closeTags(downTo: common)
+            markdown += atLineStart() ? "" : pendingWhitespace + leading
+            pendingWhitespace = ""
+            if let code { codeContent = code }
+            for tag in tags[common...] {
+                appendDelimiter(tag.open(code: codeContent))
+                openTags.append(tag)
             }
         }
 
@@ -138,33 +194,25 @@ enum MarkdownExporter {
                     pendingWhitespace += string
                     continue
                 }
-                let tags = (style.link.map { [Tag.link($0)] } ?? []) + style.formats.sorted().map(Tag.format)
-                let common = zip(openTags, tags).prefix { $0 == $1 }.count
-                closeTags(downTo: common)
-                let whitespace = pendingWhitespace + leading
-                markdown += atLineStart() ? "" : whitespace
-                pendingWhitespace = ""
-                if isCode { codeContent = core }
-                for tag in tags[common...] {
-                    markdown += tag.open(code: codeContent)
-                    openTags.append(tag)
-                }
+                switchTags(to: Tag.tags(for: inline, flavor: flavor), leading: leading, code: isCode ? core : nil)
                 if isCode {
                     let needsPadding = core.hasPrefix("`") || core.hasSuffix("`")
                     markdown += needsPadding ? " \(core) " : core
                 } else {
-                    markdown += escape(core, atLineStart: atLineStart())
+                    let startsLine = atLineStart() && !(inHeading && markdown.isEmpty)
+                    markdown += escape(core, atLineStart: startsLine, afterPipe: markdown.hasSuffix("|"))
                 }
                 pendingWhitespace = trailing
             case .lineBreak:
                 closeTags(downTo: 0)
-                markdown += flavor == .editor ? "\\\n" : "\n"
+                markdown += flavor == .message ? "\n" : inHeading ? "<br>" : "\\\n"
                 pendingWhitespace = ""
             case .mention(let mention):
-                closeTags(downTo: 0)
-                markdown += atLineStart() ? "" : pendingWhitespace
-                pendingWhitespace = ""
+                switchTags(to: Tag.tags(for: inline, flavor: flavor))
                 markdown += mentionMarkdown(mention, flavor: flavor)
+            case .customEmoji(let emoji):
+                switchTags(to: Tag.tags(for: inline, flavor: flavor))
+                markdown += flavor == .editor ? HTMLExporter.customEmojiHTML(emoji) : emoji.plainText
             }
         }
         closeTags(downTo: 0)
@@ -193,13 +241,14 @@ enum MarkdownExporter {
 
     /// Escapes characters that Markdown would read as syntax. At the start of
     /// a line, block markers (`#`, `-`, `+`, `>`, `=`, `1.`) are escaped too.
-    static func escape(_ text: String, atLineStart: Bool) -> String {
+    /// `afterPipe` tells that the text follows a `|`, with which it could form a `||`.
+    static func escape(_ text: String, atLineStart: Bool, afterPipe: Bool = false) -> String {
         let characters = Array(text)
         var result = ""
         for (index, character) in characters.enumerated() {
             let previous = index > 0 ? characters[index - 1] : nil
             let next = index + 1 < characters.count ? characters[index + 1] : nil
-            if "\\*`[]<~".contains(character) {
+            if "\\*`[]<~".contains(character) || character == "|" && isSpoilerMarker(characters, at: index, afterPipe: afterPipe) {
                 result += "\\\(character)"
             } else if character == "_" {
                 let intraword = (previous?.isLetter == true || previous?.isNumber == true)
@@ -215,6 +264,16 @@ enum MarkdownExporter {
             }
         }
         return result
+    }
+
+    /// Whether the `|` at `index` could be read as part of the `||` of a spoiler. Pipes
+    /// with spaces around them, as in `a || b`, can't.
+    private static func isSpoilerMarker(_ characters: [Character], at index: Int, afterPipe: Bool) -> Bool {
+        let start = characters[..<index].lastIndex { $0 != "|" }.map { $0 + 1 } ?? 0
+        let end = characters[index...].firstIndex { $0 != "|" } ?? characters.count
+        // What comes before or after the text isn't known here.
+        guard start > 0, end < characters.count else { return end - start > 1 || start == 0 && afterPipe }
+        return end - start == 2 && !(characters[start - 1].isWhitespace && characters[end].isWhitespace)
     }
 
     static func longestRun(of character: Character, in string: String) -> Int {
