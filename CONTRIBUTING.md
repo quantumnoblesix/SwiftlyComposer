@@ -7,6 +7,10 @@ Thanks for helping! A few rules keep the project healthy.
 Contribute only code, tests and assets that you wrote or that are licensed compatibly with
 Apache-2.0, and say where they come from.
 
+## Security problems
+
+Report them privately, as [SECURITY.md](SECURITY.md) explains, not in an issue or pull request.
+
 ## Branches (git-flow)
 
 - `main` holds releases; every release is tagged (`0.1.0`, `0.2.0`, …).
