@@ -36,7 +36,7 @@ struct ComposerExpandHandle: View {
             .fill(color)
             .frame(width: 36, height: 5)
             .frame(maxWidth: .infinity, minHeight: 20)
-            .contentShape(Rectangle())
+            .contentShape(TouchArea())
             .gesture(dragGesture)
             .onChange(of: isDragging) { _, isDragging in
                 // A cancelled gesture doesn't call `onEnded`.
@@ -47,6 +47,16 @@ struct ComposerExpandHandle: View {
             .accessibilityLabel(isExpanded ? collapseLabel : expandLabel)
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { settle(!isExpanded) }
+    }
+
+    /// The handle's frame and the gap above the field, for a touch area 28 pt high. The text
+    /// begins right below, and its first line has to stay selectable.
+    struct TouchArea: Shape {
+        static let reach: CGFloat = 8
+
+        func path(in rect: CGRect) -> Path {
+            Path(CGRect(x: rect.minX, y: rect.minY - Self.reach, width: rect.width, height: rect.height + Self.reach))
+        }
     }
 
     private var dragGesture: some Gesture {
