@@ -12,6 +12,8 @@ public struct ComposerSuggestionItem: Identifiable {
         case atRoom
         /// Replaces it with text, e.g. an emoji.
         case text(String)
+        /// Replaces it with a custom emoji.
+        case customEmoji(CustomEmoji)
         /// Turns the message into the slash command `name`.
         case command(String)
         /// Runs your code.
@@ -59,6 +61,11 @@ public struct ComposerSuggestionItem: Identifiable {
     /// An emoji, inserted in place of its typed shortcode.
     public static func emoji(_ emoji: String, shortcode: String) -> Self {
         Self(id: ":" + shortcode, title: "\(emoji) :\(shortcode):", completion: .text(emoji))
+    }
+
+    /// A custom emoji, inserted as its image in place of its typed shortcode.
+    public static func customEmoji(_ emoji: CustomEmoji, image: Image? = nil) -> Self {
+        Self(id: emoji.url, title: emoji.plainText, subtitle: emoji.title, image: image, completion: .customEmoji(emoji))
     }
 }
 

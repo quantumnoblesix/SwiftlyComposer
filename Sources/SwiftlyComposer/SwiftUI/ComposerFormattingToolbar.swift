@@ -6,6 +6,7 @@ public struct ComposerFormattingToolbar: View {
     public static let defaultActions: [ComposerAction] = [
         .bold, .italic, .underline, .strikethrough, .inlineCode, .link,
         .unorderedList, .orderedList, .indent, .unindent, .quote, .codeBlock,
+        .heading1, .heading2, .heading3, .spoiler,
     ]
 
     private let viewModel: ComposerViewModel
@@ -111,7 +112,7 @@ public struct ComposerFormattingToolbar: View {
     }
 }
 
-private struct LinkSheet: Identifiable {
+struct LinkSheet: Identifiable {
     let id = UUID()
     let action: LinkAction
 }

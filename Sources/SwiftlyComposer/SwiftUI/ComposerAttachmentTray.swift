@@ -23,8 +23,12 @@ public struct ComposerAttachmentTray: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// - Parameter onSelect: Called when the user taps an item that has loaded, to preview
-    ///   or edit it. Without it, thumbnails aren't buttons.
+    /// - Parameters:
+    ///   - queue: The attachments to show.
+    ///   - theme: The colours and metrics to use.
+    ///   - strings: The texts to show and read out.
+    ///   - onSelect: Called when the user taps an item that has loaded, to preview
+    ///     or edit it. Without it, thumbnails aren't buttons.
     public init(
         queue: ComposerAttachmentQueue,
         theme: ComposerTheme,

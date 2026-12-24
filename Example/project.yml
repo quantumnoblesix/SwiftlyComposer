@@ -22,6 +22,7 @@ targets:
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Records voice messages.
         INFOPLIST_KEY_NSCameraUsageDescription: Takes photos and videos to send.
+        INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Turns voice messages into text.
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1,2"

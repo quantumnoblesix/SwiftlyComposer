@@ -370,6 +370,7 @@ public final class ComposerTextView: UITextView {
             (.underline, formatTitles.underline, "underline"),
             (.strikethrough, formatTitles.strikethrough, "strikethrough"),
             (.inlineCode, formatTitles.inlineCode, "chevron.left.forwardslash.chevron.right"),
+            (.spoiler, formatTitles.spoiler, "eye.slash"),
         ]
         let actions = formats.map { action, title, symbol in
             let state = states[action] ?? .disabled
@@ -490,6 +491,7 @@ struct FormatMenuTitles {
     var underline = "Underline"
     var strikethrough = "Strikethrough"
     var inlineCode = "Code"
+    var spoiler = "Spoiler"
 }
 
 /// Forwards undo and redo to the composer model and ignores UIKit's own

@@ -113,12 +113,18 @@ extension ComposerViewModel {
 
     /// Finishes the recording (recording or paused) and sends it.
     public func stopAndSendVoiceRecording() async {
+        await stopAndSendVoiceRecording(.standard)
+    }
+
+    /// Finishes the recording and sends it silently or later; see ``send(_:)``.
+    public func stopAndSendVoiceRecording(_ delivery: ComposerDelivery) async {
+        guard delivery == .standard || canDeliver else { return }
         switch voiceState {
         case .recording, .paused:
             await stopVoiceRecording()
-            if case .preview = voiceState { send() }
+            if case .preview = voiceState { send(delivery) }
         case .preview:
-            send()
+            send(delivery)
         case .idle:
             break
         }
@@ -157,6 +163,58 @@ extension ComposerViewModel {
         voiceCancelProgress = 0
         voiceLockProgress = 0
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    // MARK: - Transcription
+
+    /// Turns the paused or finished recording into text with ``voiceTranscriber``.
+    public func transcribeVoiceRecording() {
+        runTranscription(.transcribing) { transcriber, file, locale in
+            .finished(try await transcriber.transcribe(file, locale: locale))
+        }
+    }
+
+    /// Downloads the language the transcription lacked, then transcribes.
+    public func downloadVoiceTranscriptionLanguage() {
+        runTranscription(.downloading) { transcriber, _, locale in
+            try await transcriber.installModel(for: locale)
+            return nil
+        }
+    }
+
+    /// Shows `state` while `work` runs, then its result, or transcribes if it has none.
+    private func runTranscription(
+        _ state: VoiceTranscriptionState,
+        _ work: @escaping (any VoiceTranscribing, URL, Locale) async throws -> VoiceTranscriptionState?
+    ) {
+        guard let voiceTranscriber, !isSendingVoiceMessage else { return }
+        let file: URL
+        switch voiceState {
+        case .paused(let message), .preview(let message): file = message.fileURL
+        case .idle, .recording: return
+        }
+        voiceTranscriptionTask?.cancel()
+        voiceTranscription = state
+        let locale = voiceTranscriptionLocale
+        voiceTranscriptionTask = Task { [weak self] in
+            let result: VoiceTranscriptionState?
+            do {
+                result = try await work(voiceTranscriber, file, locale)
+            } catch is CancellationError {
+                result = VoiceTranscriptionState.none
+            } catch {
+                result = .failed(error as? VoiceTranscriptionError ?? .failed(error.localizedDescription))
+            }
+            // Cancelled: the state belongs to another recording by now.
+            guard let self, !Task.isCancelled else { return }
+            if let result { voiceTranscription = result } else { transcribeVoiceRecording() }
+        }
+    }
+
+    func resetVoiceTranscription() {
+        voiceTranscriptionTask?.cancel()
+        voiceTranscriptionTask = nil
+        if voiceTranscription != .none { voiceTranscription = .none }
     }
 
     // MARK: - Private

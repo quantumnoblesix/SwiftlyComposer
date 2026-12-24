@@ -456,6 +456,12 @@ enum AttachmentMetadata {
         let kind = ComposerAttachment.Kind(loaded.attachment.contentType)
         switch kind == .file ? loaded.attachment.kind : kind {
         case .image:
+            if removingLocation, let data = try? Data(contentsOf: url, options: .mappedIfSafe), let cleaned = gifWithoutLocation(data) {
+                let file = TemporaryFile(try AttachmentLoader.newTemporaryURL(named: url.lastPathComponent))
+                try cleaned.write(to: file.url)
+                loaded = loaded.replacingFile(with: file)
+            }
+            let url = loaded.attachment.fileURL
             // Images the system can't read, such as SVG, stay as they are.
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(source) > 0 else { break }
             loaded.attachment.pixelSize = pixelSize(of: source)
@@ -511,6 +517,28 @@ enum AttachmentMetadata {
         }
     }
 
+    /// A GIF without the XMP metadata that has GPS data, or `nil` if there is none. ImageIO
+    /// on iOS 18 doesn't see it. The rest of the file, pixels included, stays the same.
+    static func gifWithoutLocation(_ data: Data) -> Data? {
+        guard data.starts(with: Data("GIF8".utf8)) else { return nil }
+        let marker = Data([0x21, 0xFF, 0x0B]) + Data("XMP DataXMP".utf8)
+        var located: [Range<Data.Index>] = []
+        var position = data.startIndex
+        while let start = data.range(of: marker, in: position..<data.endIndex) {
+            // Parts follow, each led by its length, up to an empty one. XMP isn't divided
+            // that way, but ends so that skipping through it arrives there, too.
+            position = start.upperBound
+            while position < data.endIndex, data[position] != 0 { position += Int(data[position]) + 1 }
+            position = min(position + 1, data.endIndex)
+            let block = start.lowerBound..<position
+            if data.range(of: Data("GPS".utf8), in: block) != nil { located.append(block) }
+        }
+        guard !located.isEmpty else { return nil }
+        var result = data
+        for block in located.reversed() { result.removeSubrange(block) }
+        return result
+    }
+
     private static func locationTags(in metadata: CGImageMetadata?) -> [String] {
         guard let metadata else { return [] }
         var paths: [String] = []
@@ -527,7 +555,7 @@ enum AttachmentMetadata {
         let file = TemporaryFile(try AttachmentLoader.newTemporaryURL(named: name))
         // ImageIO can report success and leave the location in, so every result is read back.
         if copyPixels(of: source, type: type, to: file.url), isSame(file.url, as: source) { return file }
-        // PNG loses nothing by this; GIF and AVIF are encoded again.
+        // PNG loses nothing by this; AVIF is encoded again.
         if encode(source, type: type, to: file.url), isSame(file.url, as: source) { return file }
 
         // Types ImageIO only reads, such as WebP and RAW.

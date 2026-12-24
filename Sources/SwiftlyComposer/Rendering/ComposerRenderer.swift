@@ -144,6 +144,7 @@ struct ComposerRenderer {
         }
         if formats.contains(.spoiler) {
             attributes[.backgroundColor] = style.spoilerBackground
+            attributes[.composerSpoiler] = textStyle.spoilerReason ?? ""
         }
         if let link = textStyle.link {
             attributes[.link] = URL(string: link) ?? link
@@ -305,6 +306,12 @@ struct ComposerRenderer {
         }
         return start + count
     }
+}
+
+extension NSAttributedString.Key {
+    /// Marks a spoiler with its reason, or an empty string without one, so that it can be
+    /// read back from the text view.
+    static let composerSpoiler = NSAttributedString.Key("SwiftlyComposer.spoiler")
 }
 
 /// Attachments of mentions and custom emoji. Cleared when the style, a renderer or the traits change.

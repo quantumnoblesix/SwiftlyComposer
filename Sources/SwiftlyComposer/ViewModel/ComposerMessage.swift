@@ -58,9 +58,27 @@ public enum ComposerMessage: Sendable {
     case text(ComposerContent, mentions: MentionsState, mode: ComposerMode)
     /// A recorded voice message, and whether it is a reply.
     case voice(VoiceMessage, mode: ComposerMode)
+    /// The files of the ``ComposerViewModel/attachmentQueue`` with their caption, which is
+    /// empty when nothing was written. The files are the app's to move or delete; hand one
+    /// back with ``ComposerAttachmentQueue/add(_:)`` if it can't be sent.
+    case attachments([ComposerAttachment], caption: ComposerContent, mentions: MentionsState, mode: ComposerMode)
 }
 
-/// Saved content of the composer, with the reply or edit it belongs to.
+/// What goes with a message besides its content.
+public struct ComposerSendDetails: Hashable, Sendable {
+    /// Whether to send silently or later, as chosen from the send button's menu.
+    public var delivery: ComposerDelivery
+    /// The preview of the message's first link, if one was shown.
+    public var linkPreview: ComposerLinkPreview?
+
+    public init(delivery: ComposerDelivery = .standard, linkPreview: ComposerLinkPreview? = nil) {
+        self.delivery = delivery
+        self.linkPreview = linkPreview
+    }
+}
+
+/// Saved content of the composer, with the reply or edit it belongs to. Attachments waiting
+/// in the ``ComposerViewModel/attachmentQueue`` aren't part of it.
 public struct ComposerDraft: Codable, Hashable, Sendable {
     /// Editor HTML for rich content, or `nil` for Markdown typed in plain-text mode.
     public var html: String?

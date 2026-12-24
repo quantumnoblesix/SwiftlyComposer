@@ -73,6 +73,12 @@ public final class ComposerViewModel {
         didSet { sync.rerender() }
     }
 
+    /// Draws custom emoji. Use ``ImageCustomEmojiRenderer`` with your image loader;
+    /// until it has an image, an emoji shows as its `:shortcode:`.
+    public var customEmojiRenderer: any CustomEmojiRenderer = ImageCustomEmojiRenderer() {
+        didSet { sync.rerender() }
+    }
+
     /// How links are recognised as mentions when content is loaded or pasted, in
     /// order. ``MentionRule/defaults`` (Matrix permalinks) unless set; append your own
     /// rules to keep them, or replace the list. Setting it replaces ``mentionDetector``.
@@ -152,6 +158,38 @@ public final class ComposerViewModel {
         set { model.autoFormatting = newValue }
     }
 
+    // MARK: Attachments and link previews
+
+    /// Collects picked, pasted and dropped files in a tray above the text, to send them
+    /// together with a caption as ``ComposerMessage/attachments(_:caption:mentions:mode:)``.
+    /// Without it, ``ComposerBar/onAttachments(_:)`` receives files as soon as they are picked.
+    ///
+    /// ```swift
+    /// composer.attachmentQueue = ComposerAttachmentQueue(maximumItemCount: 10)
+    /// ```
+    /// The files stay in the queue while a message is edited; ``clear()`` removes them.
+    public var attachmentQueue: ComposerAttachmentQueue?
+
+    /// Loads a preview of the first link in the message. `nil` (the default) loads nothing,
+    /// because loading a page tells its site the user's IP address and what they are
+    /// writing; see ``ComposerLinkPreviewProvider``. The preview is sent as
+    /// ``ComposerSendDetails/linkPreview``.
+    @ObservationIgnored public var linkPreviewProvider: (any ComposerLinkPreviewProvider)? {
+        didSet {
+            linkPreviews.provider = linkPreviewProvider
+            updateLinkPreviews()
+        }
+    }
+    /// The preview of the message's first link.
+    @ObservationIgnored public let linkPreviews = ComposerLinkPreviewModel()
+
+    /// Whether Writing Tools may rewrite the message, where the device has them. Mentions,
+    /// code, links and spoilers are left alone.
+    public var allowsWritingTools: Bool {
+        get { textView.allowsWritingTools }
+        set { textView.allowsWritingTools = newValue }
+    }
+
     // MARK: Voice messages
 
     /// Records voice messages; ``ComposerBar`` shows a microphone button while
@@ -174,7 +212,23 @@ public final class ComposerViewModel {
     var voiceLockProgress: CGFloat = 0
     /// Recording stops by itself after this long.
     public var maximumVoiceMessageDuration: TimeInterval = 300
-    public internal(set) var voiceState: VoiceRecordingState = .idle
+    public internal(set) var voiceState: VoiceRecordingState = .idle {
+        didSet {
+            switch voiceState {
+            // The audio is gone or about to change.
+            case .idle, .recording: resetVoiceTranscription()
+            case .paused, .preview: break
+            }
+        }
+    }
+    /// Offers to transcribe a recording before sending it; the text goes with the message as
+    /// ``VoiceMessage/transcript``. Use ``OnDeviceVoiceTranscriber`` or your own.
+    public var voiceTranscriber: (any VoiceTranscribing)?
+    /// The language spoken in voice messages, for ``voiceTranscriber``.
+    public var voiceTranscriptionLocale = Locale.current
+    /// The transcription of the current recording.
+    public internal(set) var voiceTranscription: VoiceTranscriptionState = .none
+    @ObservationIgnored var voiceTranscriptionTask: Task<Void, Never>?
     /// How long the current recording is.
     public internal(set) var voiceElapsed: TimeInterval = 0
     /// Recent input levels for the live waveform, oldest first (about 20 a second).
@@ -190,12 +244,17 @@ public final class ComposerViewModel {
 
     /// Receives messages from ``send()``; ``ComposerBar`` sets it from its `onSend`.
     @ObservationIgnored public var onSend: ((ComposerMessage) -> Void)?
+    /// Receives messages instead of ``onSend``, with how to deliver them and their link preview.
+    /// The send button offers sending silently or later only with it.
+    @ObservationIgnored public var onSendWithDetails: ((ComposerMessage, ComposerSendDetails) -> Void)?
 
     /// Sends voice messages instead of ``onSend``, keeping the recording on screen until
     /// it returns; if it throws, the recording can be sent again.
-    /// ``ComposerBar/onSendVoiceMessage(_:)`` sets it.
+    /// ``ComposerBar/onSendVoiceMessage(_:)-((VoiceMessage,ComposerMode)->Void)`` sets it.
     @ObservationIgnored public var onSendVoiceMessage: ((VoiceMessage, ComposerMode) async throws -> Void)?
-    /// Whether ``onSendVoiceMessage`` is running.
+    /// Like ``onSendVoiceMessage``, which it replaces, with how to deliver the message.
+    @ObservationIgnored public var onSendVoiceMessageWithDelivery: ((VoiceMessage, ComposerMode, ComposerDelivery) async throws -> Void)?
+    /// Whether a voice message is being sent.
     public internal(set) var isSendingVoiceMessage = false
 
     /// Called after every change of the content, e.g. to send typing notifications.
@@ -276,12 +335,28 @@ public final class ComposerViewModel {
         sync.perform { $0.setContent(markdown: markdown) }
     }
 
-    /// Empties the composer, e.g. after sending.
+    /// Empties the composer, including the ``attachmentQueue``.
     public func clear() {
+        attachmentQueue?.removeAll()
+        clearText()
+    }
+
+    private func clearText() {
         if isPlainTextMode {
             sync.setPlainText("")
         }
         sync.perform { $0.clear() }
+    }
+
+    func contentDidChange() {
+        updateLinkPreviews()
+        onContentChange?()
+    }
+
+    private func updateLinkPreviews() {
+        guard linkPreviewProvider != nil else { return }
+        let document = isPlainTextMode ? Document(markdown: plainText, mentionDetector: model.mentionDetector) : model.document
+        linkPreviews.update(links: document.previewableLinks)
     }
 
     // MARK: - Formatting
@@ -309,6 +384,11 @@ public final class ComposerViewModel {
         sync.perform { $0.insertMention(mention, replacing: suggestion) }
     }
 
+    /// Inserts a custom emoji, e.g. one picked for a typed `:par`.
+    public func insertCustomEmoji(_ emoji: CustomEmoji, replacing suggestion: SuggestionPattern? = nil) {
+        sync.perform { $0.insertCustomEmoji(emoji, replacing: suggestion) }
+    }
+
     public func insertAtRoomMention(replacing suggestion: SuggestionPattern? = nil) {
         guard allowsMentions else { return }
         sync.perform { $0.insertAtRoomMention(replacing: suggestion) }
@@ -324,9 +404,16 @@ public final class ComposerViewModel {
         case .mention(let mention): insertMention(mention, replacing: suggestion)
         case .atRoom: insertAtRoomMention(replacing: suggestion)
         case .text(let text): replaceText(of: suggestion, with: text)
+        case .customEmoji(let emoji): insertCustomEmoji(emoji, replacing: suggestion)
         case .command(let name): setCommand(name)
         case .custom(let run): run(self, suggestion)
         }
+    }
+
+    /// Completes what is being typed with a row of the suggestion list.
+    func completeSuggestion(with item: ComposerSuggestionItem) {
+        guard let suggestion, let completion = item.completion else { return }
+        complete(suggestion, with: completion)
     }
 
     public func setCommand(_ name: String) {
@@ -384,27 +471,45 @@ public final class ComposerViewModel {
         (isPlainTextMode ? plainText : model.plainText).contains { !$0.isWhitespace }
     }
 
-    /// Whether ``send()`` would send: there is text within ``characterLimit``, sending is
-    /// allowed and an edit has changed something.
+    /// Whether ``send()`` would send: there is text within ``characterLimit`` or an attachment,
+    /// every attachment has loaded, sending is allowed and an edit has changed something.
     public var canSend: Bool {
         guard isSendingAllowed, !isOverCharacterLimit else { return false }
-        guard hasText else { return false }
-        if case .edit = mode, let originalEditMarkdown {
+        if case .edit = mode {
+            guard hasText else { return false }
             return (isPlainTextMode ? plainText : model.markdown) != originalEditMarkdown
         }
-        return true
+        guard let attachmentQueue else { return hasText }
+        return !attachmentQueue.isLoading && (hasText || !attachmentQueue.readyAttachments.isEmpty)
     }
 
     /// Passes the content to ``onSend`` and empties the composer, or brings back the draft
     /// from before an edit. An unchanged edit just leaves edit mode. During a voice
     /// recording, finishes and sends it.
     public func send() {
+        send(.standard)
+    }
+
+    /// Whether the app is told how to deliver what is sent now, so that it can be sent
+    /// silently or later.
+    var canDeliver: Bool {
+        if voiceState != .idle {
+            if onSendVoiceMessageWithDelivery != nil { return true }
+            if onSendVoiceMessage != nil { return false }
+        }
+        return onSendWithDetails != nil
+    }
+
+    /// Sends like ``send()``, but silently or later. Does nothing if the app has no handler
+    /// that receives the delivery, so that a message for later never goes out at once.
+    public func send(_ delivery: ComposerDelivery) {
+        guard delivery == .standard || canDeliver else { return }
         switch voiceState {
         case .preview(let voiceMessage):
-            sendVoiceMessage(voiceMessage)
+            sendVoiceMessage(voiceMessage, delivery: delivery)
             return
         case .recording, .paused:
-            Task { await stopAndSendVoiceRecording() }
+            Task { await stopAndSendVoiceRecording(delivery) }
             return
         case .idle:
             break
@@ -415,29 +520,49 @@ public final class ComposerViewModel {
         }
         guard canSend else { return }
         sync.commitInput()
-        onSend?(.text(content, mentions: mentionsState, mode: mode))
-        if case .edit = mode {
+        let isEditing = if case .edit = mode { true } else { false }
+        let attachments = isEditing ? [] : attachmentQueue?.takeReadyAttachments() ?? []
+        let message: ComposerMessage = if attachments.isEmpty {
+            .text(content, mentions: mentionsState, mode: mode)
+        } else {
+            .attachments(attachments, caption: hasText ? content : ComposerContent(markdown: "", html: ""), mentions: mentionsState, mode: mode)
+        }
+        pass(message, ComposerSendDetails(delivery: delivery, linkPreview: linkPreviews.preview))
+        if isEditing {
             finishEditing()
         } else {
-            clear()
+            // Attachments that couldn't be loaded stay, to try again or remove.
+            clearText()
             mode = .newMessage
         }
     }
 
-    private func sendVoiceMessage(_ voiceMessage: VoiceMessage) {
+    private func pass(_ message: ComposerMessage, _ details: ComposerSendDetails) {
+        if let onSendWithDetails { onSendWithDetails(message, details) } else { onSend?(message) }
+    }
+
+    private func sendVoiceMessage(_ voiceMessage: VoiceMessage, delivery: ComposerDelivery) {
         guard isSendingAllowed, !isSendingVoiceMessage else { return }
         voicePlayer.stop()
-        guard let onSendVoiceMessage else {
-            onSend?(.voice(voiceMessage, mode: mode))
+        var voiceMessage = voiceMessage
+        if case .finished(let text) = voiceTranscription { voiceMessage.transcript = text }
+        let withDelivery = onSendVoiceMessageWithDelivery
+        let withoutDelivery = onSendVoiceMessage
+        guard withDelivery != nil || withoutDelivery != nil else {
+            pass(.voice(voiceMessage, mode: mode), ComposerSendDetails(delivery: delivery))
             voiceState = .idle
             mode = .newMessage
             return
         }
         isSendingVoiceMessage = true
         let mode = mode
-        Task {
+        Task { [voiceMessage] in
             do {
-                try await onSendVoiceMessage(voiceMessage, mode)
+                if let withDelivery {
+                    try await withDelivery(voiceMessage, mode, delivery)
+                } else {
+                    try await withoutDelivery?(voiceMessage, mode)
+                }
                 voiceState = .idle
                 self.mode = .newMessage
             } catch {

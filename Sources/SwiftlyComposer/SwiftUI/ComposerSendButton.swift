@@ -65,9 +65,10 @@ public struct ComposerSendButton: View {
                 )
                 .frame(width: size, height: size)
                 .contentShape(Circle())
+                // Set around the menu, it would also reveal the hidden button for ⌘Return.
+                .accessibilityLabel(configuration.isEditing ? theme.strings.confirmEdit : theme.strings.send)
         }
         .animation(.easeOut(duration: 0.15), value: configuration.isEnabled)
-        .accessibilityLabel(configuration.isEditing ? theme.strings.confirmEdit : theme.strings.send)
     }
 }
 #endif

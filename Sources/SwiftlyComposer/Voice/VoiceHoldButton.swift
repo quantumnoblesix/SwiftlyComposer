@@ -6,6 +6,7 @@ import SwiftUI
 /// (locked) recording.
 struct VoiceHoldButton: View {
     let viewModel: ComposerViewModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The app's own look for the button, from ``ComposerBar/recordButton(_:)``.
     var customLabel: ((VoiceRecordButtonState) -> AnyView)?
 
@@ -38,9 +39,9 @@ struct VoiceHoldButton: View {
                 Circle()
                     .fill(theme.accentStyle(opacity: 0.22))
                     .frame(width: size * 2.2, height: size * 2.2)
-                    .scaleEffect(0.8 + level * 0.6)
+                    .scaleEffect(reduceMotion ? 1 : 0.8 + level * 0.6)
                     .animation(.easeOut(duration: 0.12), value: level)
-                    .transition(.scale(scale: 0.2).combined(with: .opacity))
+                    .transition(.composerPop(0.2, reduceMotion: reduceMotion))
             }
             Group {
                 if let customLabel {
@@ -68,10 +69,10 @@ struct VoiceHoldButton: View {
             if showsHold {
                 LockIndicator(progress: viewModel.voiceLockProgress, theme: theme)
                     .alignmentGuide(.top) { $0[.bottom] + size * 0.9 }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.composerRise(reduceMotion: reduceMotion))
             }
         }
-        .animation(.spring(response: 0.3, dampingFraction: 0.65), value: showsHold)
+        .animation(.spring(response: 0.3, dampingFraction: 0.65).reduced(reduceMotion), value: showsHold)
         .contentShape(Circle())
         .gesture(holdGesture)
         .accessibilityElement()
@@ -190,6 +191,7 @@ struct LockIndicator: View {
     let progress: CGFloat
     let theme: ComposerTheme
     @State private var nudge = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let size = theme.metrics.buttonSize
@@ -209,7 +211,7 @@ struct LockIndicator: View {
         .frame(width: size * 1.1, height: size * (3 - progress * 1.4))
         .composerSurface(theme.surface, in: Capsule())
         .animation(.easeOut(duration: 0.1), value: progress)
-        .onAppear { nudge = true }
+        .onAppear { nudge = !reduceMotion }
         .accessibilityHidden(true)
     }
 }
@@ -219,6 +221,7 @@ struct SlideToCancelLabel: View {
     let progress: CGFloat
     let theme: ComposerTheme
     @State private var nudge = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 4) {
@@ -232,7 +235,7 @@ struct SlideToCancelLabel: View {
         .foregroundStyle(theme.colors.secondaryText)
         .opacity(1 - progress)
         .offset(x: -progress * 40)
-        .onAppear { nudge = true }
+        .onAppear { nudge = !reduceMotion }
     }
 }
 #endif

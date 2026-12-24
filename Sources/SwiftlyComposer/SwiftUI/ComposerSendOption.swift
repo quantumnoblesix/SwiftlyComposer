@@ -134,12 +134,14 @@ public struct ComposerSendOptionStrings: Hashable, Sendable {
 /// .sendButton { configuration in
 ///     ComposerSendMenu(configuration: configuration) {
 ///         Image(systemName: "paperplane.fill")
+///             .accessibilityLabel("Send")
 ///     }
-///     .accessibilityLabel("Send")
 /// }
 /// ```
 ///
 /// VoiceOver offers the options as actions of the button, and ⌘Return sends.
+///
+/// Give `label` its accessibility label, rather than the menu around it.
 public struct ComposerSendMenu<Label: View>: View {
     private let configuration: ComposerSendButton.Configuration
     private let strings: ComposerSendOptionStrings

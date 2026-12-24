@@ -44,7 +44,7 @@ public struct SystemLinkPreviewProvider: ComposerLinkPreviewProvider {
                         continuation.resume(throwing: error ?? URLError(.badServerResponse))
                         return
                     }
-                    var preview = ComposerLinkPreview(
+                    let preview = ComposerLinkPreview(
                         url: url,
                         title: metadata.title?.trimmingCharacters(in: .whitespacesAndNewlines),
                         // Where the link really leads, which can be another site.
@@ -54,7 +54,7 @@ public struct SystemLinkPreviewProvider: ComposerLinkPreviewProvider {
                         continuation.resume(returning: preview)
                         return
                     }
-                    _ = image.loadDataRepresentation(for: .image) { [preview] data, _ in
+                    _ = image.loadDataRepresentation(for: .image) { data, _ in
                         var preview = preview
                         preview.image = data.flatMap(Self.reduced).map { .data($0) }
                         continuation.resume(returning: preview)
@@ -69,7 +69,7 @@ public struct SystemLinkPreviewProvider: ComposerLinkPreviewProvider {
     /// A smaller copy of an image, small enough to send, without its metadata.
     static func reduced(_ data: Data) -> Data? {
         guard let image = ComposerLinkPreview.thumbnail(of: .data(data), maximumSize: maximumImageSize) else { return nil }
-        let isOpaque = [.none, .noneSkipFirst, .noneSkipLast].contains(image.cgImage?.alphaInfo)
+        let isOpaque = [CGImageAlphaInfo.none, .noneSkipFirst, .noneSkipLast].contains(image.cgImage?.alphaInfo ?? .last)
         return isOpaque ? image.jpegData(compressionQuality: 0.8) : image.pngData()
     }
 }

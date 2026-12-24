@@ -48,7 +48,12 @@ struct WritingToolsSession {
             if original.isCodeBlock {
                 return Paragraph(containers: original.containers, inlines: [.text(inlines.map(\.plainText).joined(), .plain)])
             }
-            return Paragraph(containers: original.containers, inlines: inlines)
+            // Heading fonts are bold themselves, so bold can't be told apart in them.
+            return Paragraph(
+                containers: original.containers,
+                headingLevel: original.headingLevel,
+                inlines: original.headingLevel == nil ? inlines : inlines.removingBold()
+            )
         }
         let result = Document(paragraphs: paragraphs)
         return result == document ? nil : result
@@ -178,8 +183,9 @@ struct WritingToolsSession {
         if let link = (attributes[.link] as? URL)?.absoluteString ?? attributes[.link] as? String {
             result.link = links[link] ?? link
         }
+        if let reason = attributes[.composerSpoiler] as? String { result.spoiler = Spoiler(reason: reason) }
         if isCode(attributes, style: style) {
-            result.formats = [.inlineCode]
+            result.formats.insert(.inlineCode)
             return result
         }
         let intent = (attributes[.inlinePresentationIntent] as? NSNumber)
@@ -206,8 +212,8 @@ struct WritingToolsSession {
 
     // MARK: - Protected text
 
-    /// The parts of `range` that Writing Tools must leave alone: mentions, code, links and
-    /// web addresses. The ranges count from the start of `range`, as UIKit expects.
+    /// The parts of `range` that Writing Tools must leave alone: mentions, code, links,
+    /// web addresses and spoilers, whose text a rewrite could reveal. The ranges count from the start of `range`, as UIKit expects.
     ///
     /// - Parameter document: The content, if `text` still shows it unchanged.
     static func protectedRanges(
@@ -226,7 +232,8 @@ struct WritingToolsSession {
         }
         if !isPlainText {
             text.enumerateAttributes(in: range) { attributes, range, _ in
-                if attributes[.attachment] != nil || attributes[.link] != nil || isCode(attributes, style: style) { protect(range) }
+                if attributes[.attachment] != nil || attributes[.link] != nil || attributes[.composerSpoiler] != nil
+                    || isCode(attributes, style: style) { protect(range) }
             }
             // Attributes don't tell code apart when all text is monospaced.
             var start = 0
@@ -249,13 +256,21 @@ struct WritingToolsSession {
     }
 
     private static let addressPattern = try! NSRegularExpression(pattern: #"https?://[^\s)>\]]+"#)
-    /// Code blocks, inline code, links (which mentions are too) and addresses in Markdown source.
+    /// Code blocks, inline code, links (which mentions are too), addresses, spoilers and HTML tags in Markdown source.
     private static let markdownPattern = try! NSRegularExpression(
-        pattern: #"```[\s\S]*?(?:```|\z)|`[^`\n]+`|\[[^\]\n]*\]\([^)\n]*\)|https?://[^\s)>\]]+"#
+        pattern: #"```[\s\S]*?(?:```|\z)|`[^`\n]+`|\[[^\]\n]*\]\([^)\n]*\)|https?://[^\s)>\]]+|\|\|[^\n]+?\|\||<span data-mx-spoiler[^>]*>[\s\S]*?</span>|<[^>\n]+>"#
     )
 }
 
 private extension [Inline] {
+    func removingBold() -> [Inline] {
+        map { inline in
+            guard case .text(let string, var style) = inline else { return inline }
+            style.formats.remove(.bold)
+            return .text(string, style)
+        }
+    }
+
     var renderedLine: String { map(\.renderedText).joined() }
 }
 #endif

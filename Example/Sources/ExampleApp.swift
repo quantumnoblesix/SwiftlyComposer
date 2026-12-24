@@ -31,12 +31,16 @@ struct ContentView: View {
     @State private var viewOnce = false
     @State private var allowsMentions = true
     @State private var savedDraft: Data?
+    @AppStorage("attachmentTray") private var usesAttachmentTray = true
+    @AppStorage("linkPreviews") private var showsLinkPreviews = false
 
     var body: some View {
         NavigationStack {
             MessageList(messages: messages, composer: composer)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    ComposerBar(viewModel: composer, placeholder: "Message", onSend: receive)
+                    ComposerBar(viewModel: composer, placeholder: "Message", onSend: { receive($0, details: $1) })
+                        .sendOptions([.silent, .schedule])
+                        .onInsertedImage { image in note("🖼️ " + (image.description ?? "Image from the keyboard")) }
                         .attachmentActions([
                             .photoLibrary,
                             .camera,
@@ -88,12 +92,28 @@ struct ContentView: View {
                     composer.textView.accessibilityIdentifier = "composer"
                     composer.theme.barStyle = unifiedBar ? .unified : .separated
                     composer.voiceRecorder = simulatedMicrophone ? SimulatedRecorder() : AudioRecorder()
+                    composer.voiceTranscriber = OnDeviceVoiceTranscriber()
+                    composer.customEmojiRenderer = ImageCustomEmojiRenderer { emoji, _ in SampleData.image(for: emoji) }
+                    composer.attachmentQueue = usesAttachmentTray ? ComposerAttachmentQueue(maximumItemCount: 5) : nil
+                    composer.linkPreviewProvider = showsLinkPreviews ? SystemLinkPreviewProvider() : nil
                 }
                 .navigationTitle("SwiftlyComposer")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu("Options", systemImage: "ellipsis.circle") {
+                            Button("Save draft and clear") {
+                                savedDraft = try? JSONEncoder().encode(composer.draft)
+                                composer.restore(ComposerDraft(html: nil, markdown: ""))
+                            }
+                            Button("Restore draft") {
+                                if let savedDraft, let draft = try? JSONDecoder().decode(ComposerDraft.self, from: savedDraft) {
+                                    composer.restore(draft)
+                                }
+                            }
+                            .disabled(savedDraft == nil)
+                            Button("Load sample") { composer.setContent(markdown: Self.sample) }
+                            Divider()
                             Toggle("Markdown mode", isOn: $composer.isPlainTextMode)
                             Toggle("Maximise", isOn: $composer.isMaximised)
                             Toggle("Return sends", isOn: $returnSends)
@@ -112,17 +132,8 @@ struct ContentView: View {
                             }
                             Toggle("Typing indicator", isOn: $showsTypingIndicator)
                             Toggle("Allow mentions", isOn: $allowsMentions)
-                            Button("Save draft and clear") {
-                                savedDraft = try? JSONEncoder().encode(composer.draft)
-                                composer.restore(ComposerDraft(html: nil, markdown: ""))
-                            }
-                            Button("Restore draft") {
-                                if let savedDraft, let draft = try? JSONDecoder().decode(ComposerDraft.self, from: savedDraft) {
-                                    composer.restore(draft)
-                                }
-                            }
-                            .disabled(savedDraft == nil)
-                            Button("Load sample") { composer.setContent(markdown: Self.sample) }
+                            Toggle("Attachment tray", isOn: $usesAttachmentTray)
+                            Toggle("Link previews", isOn: $showsLinkPreviews)
                         }
                     }
                 }
@@ -134,6 +145,12 @@ struct ContentView: View {
                 .onChange(of: returnSends) { composer.returnKeyBehavior = returnSends ? .send : .newline }
                 .onChange(of: hasCharacterLimit) { composer.characterLimit = hasCharacterLimit ? 50 : nil }
                 .onChange(of: allowsMentions) { composer.allowsMentions = allowsMentions }
+                .onChange(of: usesAttachmentTray) {
+                    composer.attachmentQueue = usesAttachmentTray ? ComposerAttachmentQueue(maximumItemCount: 5) : nil
+                }
+                .onChange(of: showsLinkPreviews) {
+                    composer.linkPreviewProvider = showsLinkPreviews ? SystemLinkPreviewProvider() : nil
+                }
                 .onChange(of: unifiedBar) { composer.theme.barStyle = unifiedBar ? .unified : .separated }
                 .onChange(of: usesBrandTheme) {
                     composer.theme = usesBrandTheme ? .brand : .standard
@@ -154,8 +171,21 @@ struct ContentView: View {
         note("📎 \(attachments.count) attachment\(attachments.count == 1 ? "" : "s"): \(names)")
     }
 
+    private func receive(_ message: ComposerMessage, details: ComposerSendDetails) {
+        receive(message)
+        var notes: [String] = []
+        if details.delivery.isSilent { notes.append("silent") }
+        if let date = details.delivery.date { notes.append("scheduled for \(date.formatted(date: .abbreviated, time: .shortened))") }
+        if let title = details.linkPreview?.title { notes.append("link: \(title)") }
+        guard !notes.isEmpty, !messages.isEmpty else { return }
+        messages[messages.count - 1].note = ([messages[messages.count - 1].note].compactMap(\.self) + notes).joined(separator: ", ")
+    }
+
     private func receive(_ message: ComposerMessage) {
         switch message {
+        case .attachments(let attachments, let caption, _, _):
+            receive(attachments)
+            if !caption.markdown.isEmpty { messages.append(SentMessage(content: caption, note: "caption")) }
         case .text(let content, _, let mode):
             switch mode {
             case .edit(let edit):
@@ -170,13 +200,14 @@ struct ContentView: View {
             }
         case .voice(let voice, _):
             let duration = Duration.seconds(voice.duration).formatted(.time(pattern: .minuteSecond))
-            let text = "🎤 Voice message, \(duration)" + (viewOnce ? " (view once)" : "")
+            let text = "🎤 Voice message, \(duration)" + (viewOnce ? " (view once)" : "") + (voice.transcript.map { ": \($0)" } ?? "")
             messages.append(SentMessage(content: ComposerContent(markdown: text, html: text), note: voice.fileURL.lastPathComponent))
         }
     }
 
     static let sample = """
-    Hello **SwiftlyComposer**! Try *formatting*, `code` and [links](https://example.org).
+    ## Hello **SwiftlyComposer**!
+    Try *formatting*, `code`, ||spoilers|| and [links](https://example.org).
     - Lists
       - can nest
     > Quotes

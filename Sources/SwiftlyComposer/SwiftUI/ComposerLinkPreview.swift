@@ -156,7 +156,7 @@ public final class ComposerLinkPreviewModel {
 
     /// The `http` and `https` links in a text, in order. Addresses written without a
     /// scheme are left out: "readme.md" could be meant as a file and not as a site.
-    public static func links(in text: String) -> [URL] {
+    public nonisolated static func links(in text: String) -> [URL] {
         guard text.contains("://"),
               let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return [] }
         let string = text as NSString
@@ -168,7 +168,7 @@ public final class ComposerLinkPreviewModel {
     }
 
     /// Whether the link leads to a web page and holds no user name or password.
-    private static func isPreviewable(_ url: URL) -> Bool {
+    private nonisolated static func isPreviewable(_ url: URL) -> Bool {
         guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme) else { return false }
         return url.host()?.isEmpty == false && url.user() == nil && url.password() == nil
     }
@@ -214,6 +214,34 @@ public final class ComposerLinkPreviewModel {
         task?.cancel()
         task = nil
         if state != newState { state = newState }
+    }
+}
+
+extension Document {
+    /// The web links to preview, in order. Leaves out mentions, links in code, and links in
+    /// spoilers, whose preview would reveal them.
+    var previewableLinks: [URL] {
+        var links: [URL] = []
+        for paragraph in paragraphs where !paragraph.isCodeBlock {
+            // Written addresses can change format halfway.
+            var text = ""
+            func endText() {
+                links += ComposerLinkPreviewModel.links(in: text)
+                text = ""
+            }
+            for inline in paragraph.inlines {
+                if case .text(let string, let style) = inline, style.link == nil, style.spoiler == nil, !style.formats.contains(.inlineCode) {
+                    text += string
+                    continue
+                }
+                endText()
+                if case .text(_, let style) = inline, style.spoiler == nil, let link = style.link.flatMap(URL.init(string:)), links.last != link {
+                    links.append(link)
+                }
+            }
+            endText()
+        }
+        return links
     }
 }
 

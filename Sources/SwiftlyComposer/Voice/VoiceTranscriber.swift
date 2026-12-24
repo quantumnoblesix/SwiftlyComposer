@@ -12,6 +12,16 @@ public protocol VoiceTranscribing: Sendable {
     ///
     /// Throws a ``VoiceTranscriptionError``, or `CancellationError` when the task is cancelled.
     func transcribe(_ fileURL: URL, locale: Locale) async throws -> String
+
+    /// Downloads what a language needs, after ``VoiceTranscriptionError/modelNotInstalled(_:)``.
+    /// Throws ``VoiceTranscriptionError/unavailable(_:)`` unless implemented.
+    func installModel(for locale: Locale) async throws
+}
+
+extension VoiceTranscribing {
+    public func installModel(for locale: Locale) async throws {
+        throw VoiceTranscriptionError.unavailable(locale)
+    }
 }
 
 public enum VoiceTranscriptionError: Error, Hashable, Sendable {
@@ -132,6 +142,7 @@ public struct VoiceTranscriptionStrings: Hashable, Sendable {
     public var transcribing = "Transcribing"
     /// The button that downloads a language.
     public var download = "Download language"
+    public var downloading = "Downloading language"
     public var permissionDenied = "Allow speech recognition in Settings to transcribe voice messages."
     public var unavailable = "This device can't transcribe this language."
     public var modelNotInstalled = "Download this language to transcribe voice messages in it."

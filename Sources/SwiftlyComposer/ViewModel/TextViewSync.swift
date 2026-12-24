@@ -44,8 +44,19 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
             style: viewModel.style,
             mentionRenderer: viewModel.mentionRenderer,
             traitCollection: textView.traitCollection,
-            attachmentCache: attachmentCache
+            attachmentCache: attachmentCache,
+            customEmojiRenderer: viewModel.customEmojiRenderer,
+            onCustomEmojiChange: { [weak self] in self?.customEmojiDidChange() }
         )
+    }
+
+    /// Shows the image of a custom emoji that has just loaded. While text is being
+    /// composed, the render that follows the input shows it instead.
+    private func customEmojiDidChange() {
+        guard !viewModel.isPlainTextMode, textView.markedTextRange == nil, !textView.isAwaitingDictation else { return }
+        commitPendingInput()
+        show(viewModel.model.document, selection: viewModel.model.selection)
+        updateContentHeight()
     }
 
     // MARK: - Model → view
@@ -184,7 +195,7 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
             if textView.isFirstResponder { textView.reloadInputViews() }
         }
         updateContentHeight()
-        if case .replaceAll = update.textUpdate { viewModel.onContentChange?() }
+        if case .replaceAll = update.textUpdate { viewModel.contentDidChange() }
     }
 
     private func refreshTypingAttributes() {
@@ -426,7 +437,7 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
         viewModel.plainText = textView.text
         viewModel.isEmpty = textView.text.isEmpty
         updateContentHeight()
-        if isChanged { viewModel.onContentChange?() }
+        if isChanged { viewModel.contentDidChange() }
     }
 
     /// Cuts what was just typed or pasted to the room left. Deleting is always allowed.
@@ -455,7 +466,7 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
         let isChanged = viewModel.plainText != text
         viewModel.plainText = text
         viewModel.isEmpty = text.isEmpty
-        defer { if isChanged { viewModel.onContentChange?() } }
+        defer { if isChanged { viewModel.contentDidChange() } }
         updateContentHeight()
     }
 

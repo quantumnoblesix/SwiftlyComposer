@@ -20,6 +20,26 @@ All notable changes to this project are documented here. The project follows
 - `allowsMentions` turns mentions off; `onContentChange` reports every change; ⌘Return sends.
 - `characterCount` and `isOverCharacterLimit` on `ComposerViewModel`.
 
+- Reduce Motion: the bar and voice controls fade in place instead of springing, sliding and morphing.
+- Toolbar buttons are 44 points and follow Dynamic Type, with the large content viewer; `formattingActions(_:)` chooses them.
+
+### Attachments
+- `ComposerViewModel.attachmentQueue`: picked, pasted and dropped files wait in a tray with thumbnails, loading and error states, retry and limits, and are sent together with a caption as the new `ComposerMessage.attachments` (source-breaking for exhaustive switches). Without a queue, `onAttachments(_:)` works as before.
+- The queue removes the location from photos and videos. `ComposerAttachment` has `pixelSize`, `duration` and `fileSize`.
+- `onInsertedImage(_:)`: Genmoji, stickers and images from the keyboard.
+
+### Sending
+- The bar's handler can take `ComposerSendDetails` as a second argument, with the link preview and the delivery.
+- `sendOptions(_:)`: hold the send button to send silently, schedule, or run actions of your own.
+- Link previews, off until `linkPreviewProvider` is set; `SystemLinkPreviewProvider` loads them on the device.
+- `voiceTranscriber`: turn a recording into text on the device before sending it.
+
+### Writing
+- Headings, spoilers and custom emoji in the field, HTML and Markdown, with `# ` and `||text||` shortcuts. `InlineFormat`, `Inline` and `ComposerAction` have new cases (source-breaking for exhaustive switches).
+- Arrow keys, Tab, Return and Escape control the suggestion list. With Return set to send, it chooses the highlighted row first. Rows grow with Dynamic Type.
+- ⌘K edits links, and pasting a web or email address over selected text links it.
+- Writing Tools rewrites a message as one undo step and leaves mentions, code, links and spoilers alone.
+
 ### Engine
 - Code blocks keep their language, from ```` ```swift ````, HTML and Markdown. `BlockContainer.codeBlock` is now `codeBlock(language:)` (source-breaking for code that uses it).
 
@@ -31,6 +51,7 @@ All notable changes to this project are documented here. The project follows
 - The bar always calls the latest `onSend`; it kept the first one it was given.
 - The microphone no longer replaces the send button next to typed text when sending isn't allowed.
 - Empty first and last lines of a code block survive HTML, and Return over a selection from code into formatted text leaves plain code.
+- Nested HTML blocks no longer add an empty paragraph, and text such as `&amp;` survives Markdown.
 - Images without a mention can't leave invisible characters in the message.
 
 ## 0.2.0 — 2026-12-22

@@ -60,7 +60,7 @@ import UniformTypeIdentifiers
 
     /// Whether to remove the place where images and videos were taken before they become ready.
     ///
-    /// JPEG, HEIC, TIFF and PNG images keep their exact pixels. GIF and AVIF images are encoded
+    /// JPEG, HEIC, TIFF, PNG and GIF images keep their exact pixels. AVIF images are encoded
     /// again, and types the system can't write, such as WebP and RAW, become JPEG or PNG; this
     /// happens only if they have a location. An image whose location can't be removed fails.
     /// Videos are never encoded again: one that can't be copied without its location keeps it,
@@ -114,8 +114,10 @@ import UniformTypeIdentifiers
     /// Every load has started when this returns, because a drop's data can't be requested
     /// later: call it directly in the drop handler.
     ///
-    /// - Parameter canRetry: Whether failed items can be loaded again. Pass `true` for
-    ///   pasted files and `false` for dropped ones.
+    /// - Parameters:
+    ///   - providers: What was pasted or dropped.
+    ///   - canRetry: Whether failed items can be loaded again. Pass `true` for
+    ///     pasted files and `false` for dropped ones.
     public func add(providers: [NSItemProvider], canRetry: Bool = false) {
         append(providers.filter(\.isComposerAttachment).map { .provider($0, canRetry: canRetry) })
     }

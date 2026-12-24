@@ -56,6 +56,29 @@ import UIKit
         expectInSync(composer)
     }
 
+    @Test func rewritingAHeadingKeepsItsLevel() {
+        let composer = makeComposer()
+        composer.setContent(html: "<h2>their plan</h2><p>text</p>")
+        rewrite(composer) { replace("their", with: "The", in: $0) }
+        #expect(composer.model.html == "<h2>The plan</h2><p>text</p>")
+        expectInSync(composer)
+    }
+
+    @Test func rewritingNeverRevealsASpoiler() {
+        let composer = makeComposer()
+        composer.setContent(html: "<p>they <span data-mx-spoiler=\"ending\">dies</span> their</p>")
+        let text = composer.textView.text as NSString
+        let protected = composer.sync.textView(composer.textView, writingToolsIgnoredRangesInEnclosingRange: NSRange(location: 0, length: text.length))
+        #expect(protected.map { text.substring(with: $0.rangeValue) } == ["dies"])
+        rewrite(composer) { replace("their", with: "there", in: $0) }
+        #expect(composer.model.html == "<p>they <span data-mx-spoiler=\"ending\">dies</span> there</p>")
+
+        composer.isPlainTextMode = true
+        let source = composer.textView.text as NSString
+        let inSource = composer.sync.textView(composer.textView, writingToolsIgnoredRangesInEnclosingRange: NSRange(location: 0, length: source.length))
+        #expect(inSource.contains { source.substring(with: $0.rangeValue).contains("dies") })
+    }
+
     @Test func historyContinuesAcrossTheResult() {
         let composer = makeComposer()
         composer.textView.insertText("one")

@@ -33,10 +33,11 @@ import UIKit
         #expect(toolbarSize(.xSmall).height == 44)
     }
 
-    @Test func defaultActionsAreUnchanged() {
+    @Test func defaultActionsKeepTheirOrder() {
         #expect(ComposerFormattingToolbar.defaultActions == [
             .bold, .italic, .underline, .strikethrough, .inlineCode, .link,
             .unorderedList, .orderedList, .indent, .unindent, .quote, .codeBlock,
+            .heading1, .heading2, .heading3, .spoiler,
         ])
     }
 

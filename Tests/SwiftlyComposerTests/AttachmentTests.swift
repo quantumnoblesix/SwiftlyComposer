@@ -212,11 +212,15 @@ import UniformTypeIdentifiers
     @Test(arguments: [UTType.gif, .png], [true, false])
     func animationsKeepTheirFrames(type: UTType, hasLocation: Bool) async throws {
         let url = try temporaryFile("animation.\(type.preferredFilenameExtension!)", ImageFixture(type: type, frames: 3, hasLocation: hasLocation).data())
-        #expect(AttachmentMetadata.hasLocation(try source(url)) == hasLocation)
+        // Looked up in the file, as ImageIO on iOS 18 doesn't read the metadata of a GIF.
+        func mentionsLocation(_ url: URL) throws -> Bool {
+            try AttachmentMetadata.hasLocation(source(url)) || type == .gif && Data(contentsOf: url).range(of: Data("GPS".utf8)) != nil
+        }
+        #expect(try mentionsLocation(url) == hasLocation)
         let original = try Data(contentsOf: url)
         let result = try await prepare(url, type).fileURL
         #expect(CGImageSourceGetCount(try source(result)) == 3)
-        #expect(!AttachmentMetadata.hasLocation(try source(result)))
+        #expect(try !mentionsLocation(result))
         for index in 0..<3 {
             let properties = try properties(result, at: index)
             let delay = (properties[kCGImagePropertyGIFDictionary] as? [CFString: Any])?[kCGImagePropertyGIFUnclampedDelayTime]
@@ -229,6 +233,16 @@ import UniformTypeIdentifiers
         #expect(loops as? Int == 4)
         // Without a location there is nothing to rewrite.
         if !hasLocation { #expect(try Data(contentsOf: result) == original) }
+    }
+
+    @Test func gifLosesOnlyItsLocation() throws {
+        let plain = try ImageFixture(type: .gif, frames: 3, hasLocation: false).data()
+        let located = ImageFixture.addingXMPLocation(toGIF: plain)
+        #expect(located.count > plain.count)
+        #expect(AttachmentMetadata.gifWithoutLocation(located) == plain)
+        #expect(AttachmentMetadata.gifWithoutLocation(plain) == nil)
+        // A damaged file ends early.
+        #expect(AttachmentMetadata.gifWithoutLocation(located.prefix(300)) != nil)
     }
 
     @Test func gainMapsSurvive() async throws {
@@ -372,16 +386,7 @@ struct ImageFixture {
                 properties[kCGImagePropertyPNGDictionary] = [kCGImagePropertyAPNGDelayTime: 0.2]
             }
             let image = try Self.image(shade: CGFloat(frame) / CGFloat(frames))
-            if type == .gif, hasLocation {
-                // GIF has no EXIF, only XMP.
-                let metadata = CGImageMetadataCreateMutable()
-                for (key, value) in Self.location {
-                    CGImageMetadataSetValueMatchingImageProperty(metadata, kCGImagePropertyGPSDictionary, key, value as CFTypeRef)
-                }
-                CGImageDestinationAddImageAndMetadata(destination, image, metadata, properties as CFDictionary)
-            } else {
-                CGImageDestinationAddImage(destination, image, properties as CFDictionary)
-            }
+            CGImageDestinationAddImage(destination, image, properties as CFDictionary)
         }
         if hasGainMap {
             let description: [CFString: Any] = [
@@ -398,7 +403,24 @@ struct ImageFixture {
             ] as CFDictionary)
         }
         #expect(CGImageDestinationFinalize(destination))
-        return data as Data
+        return type == .gif && hasLocation ? Self.addingXMPLocation(toGIF: data as Data) : data as Data
+    }
+
+    /// GIF has no EXIF, only XMP, which ImageIO on iOS 18 doesn't write. The block is put
+    /// together by hand, after the header and the colours shared by all frames.
+    static func addingXMPLocation(toGIF gif: Data) -> Data {
+        let xmp = """
+        <?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/">\
+        <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">\
+        <rdf:Description rdf:about="" xmlns:exif="http://ns.adobe.com/exif/1.0/">\
+        <exif:GPSLatitude>41,54.0N</exif:GPSLatitude><exif:GPSLongitude>12,30.0E</exif:GPSLongitude>\
+        </rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>
+        """
+        let bytes = [UInt8](gif)
+        let colors = bytes[10] & 0x80 == 0 ? 0 : 3 << (Int(bytes[10] & 0x07) + 1)
+        let start = 13 + colors
+        let end: [UInt8] = [0x01] + (0...255).reversed().map { UInt8($0) } + [0x00]
+        return Data(bytes[..<start]) + Data([0x21, 0xFF, 0x0B]) + Data("XMP DataXMP".utf8) + Data(xmp.utf8) + Data(end) + Data(bytes[start...])
     }
 
     private static func image(shade: CGFloat) throws -> CGImage {

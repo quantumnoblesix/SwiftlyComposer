@@ -102,6 +102,38 @@ final class ComposerUITests: XCTestCase {
     }
 
     @MainActor
+    func testHeadingAndSpoilerShortcuts() {
+        composer.tap()
+        composer.typeText("# Title\nThe end: ||secret||")
+        send()
+        let html = lastMessage("message.html")
+        XCTAssertTrue(html.contains("<h1>Title</h1>"), html)
+        XCTAssertTrue(html.contains("<span data-mx-spoiler>secret</span>"), html)
+    }
+
+    @MainActor
+    func testCustomEmojiFromSuggestion() {
+        composer.tap()
+        composer.typeText("Hi :swi")
+        app.staticTexts[":swift:"].tap()
+        send()
+        let html = lastMessage("message.html")
+        XCTAssertTrue(html.contains("data-mx-emoticon") && html.contains("mxc://example.org/swift"), html)
+    }
+
+    @MainActor
+    func testHoldingSendOffersSilentSending() {
+        composer.tap()
+        composer.typeText("quiet")
+        app.buttons["Send"].press(forDuration: 1)
+        let silent = app.buttons["Send silently"]
+        XCTAssertTrue(silent.waitForExistence(timeout: 2))
+        silent.tap()
+        XCTAssertTrue(app.staticTexts["silent"].waitForExistence(timeout: 2))
+        XCTAssertEqual(lastMessage("message.markdown"), "quiet")
+    }
+
+    @MainActor
     func testReplyFromContextMenu() {
         composer.tap()
         composer.typeText("first")
@@ -119,7 +151,7 @@ final class ComposerUITests: XCTestCase {
     private func choose(_ option: String) {
         app.buttons["Options"].tap()
         let button = app.buttons[option]
-        if !button.waitForExistence(timeout: 2) || !button.isHittable { app.swipeUp() }
+        XCTAssertTrue(button.waitForExistence(timeout: 2))
         button.tap()
     }
 
@@ -149,7 +181,7 @@ final class ComposerUITests: XCTestCase {
         pause.tap()
         let resume = app.buttons["Continue recording"]
         XCTAssertTrue(resume.waitForExistence(timeout: 3))
-        XCTAssertEqual(app.buttons.matching(identifier: "arrow.up").count, 1, "only the recording's send button")
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "Send")).count, 1, "only the recording's send button")
         XCTAssertFalse(composer.exists, "the hidden text view isn't exposed under the recording")
         XCTAssertTrue(app.buttons["Play"].exists)
         resume.tap()
