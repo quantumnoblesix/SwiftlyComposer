@@ -116,8 +116,9 @@ struct HTMLImporter {
             return
         }
 
+        var outerHeadingLevel: Int?
         if Self.blockElements.contains(name) {
-            closeOpenParagraph()
+            outerHeadingLevel = closeOpenParagraph()
             if name == "li", let index = frames.lastIndex(where: { ["li", "ul", "ol"].contains($0.name) }),
                frames[index].name == "li" {
                 closeFrames(downTo: index)
@@ -129,7 +130,7 @@ struct HTMLImporter {
         switch name {
         case _ where Self.paragraphElements.contains(name):
             kind = .paragraph(emittedBefore: paragraphs.count)
-            headingLevel = Self.headingElements.firstIndex(of: name).map { $0 + 1 }
+            headingLevel = Self.headingElements.firstIndex(of: name).map { $0 + 1 } ?? outerHeadingLevel
         case "blockquote":
             containers.append(.quote)
             kind = .quote(emittedBefore: paragraphs.count)
@@ -230,18 +231,25 @@ struct HTMLImporter {
         }
     }
 
-    /// Closes an open `p` (or similar) when a block starts inside it.
-    private mutating func closeOpenParagraph() {
+    /// Closes an open `p`, `div` or similar when a block starts inside it. If it has no
+    /// content of its own, it only wraps the block and adds no empty paragraph; the
+    /// level of such a heading is returned, for the block to take.
+    private mutating func closeOpenParagraph() -> Int? {
         guard let index = frames.lastIndex(where: {
             if case .paragraph = $0.kind { true } else { false }
-        }) else { return }
+        }), case .paragraph(let emittedBefore) = frames[index].kind else { return nil }
         let hasBlockAbove = frames[(index + 1)...].contains { frame in
             switch frame.kind {
             case .quote, .list, .listItem, .preformatted: true
             default: false
             }
         }
-        if !hasBlockAbove { closeFrames(downTo: index) }
+        guard !hasBlockAbove else { return nil }
+        closeFrames(downTo: index + 1)
+        frames.removeLast()
+        flushInlines()
+        defer { headingLevel = nil }
+        return paragraphs.count == emittedBefore ? headingLevel : nil
     }
 
     private mutating func close(_ frame: Frame) {

@@ -33,6 +33,22 @@ import Testing
         #expect(m.markdown == "1\\. not a list")
     }
 
+    @Test(arguments: ["&amp;", "a &lt;b&gt; &#65; &#x41; &copy;", "&&amp;", "\\&amp;", "&unknown;", "&amp"])
+    func characterReferencesInTextAreKept(text: String) {
+        let doc = Document(plainText: text)
+        #expect(Document(markdown: doc.markdown) == doc, "\(doc.markdown)")
+        #expect(Document(markdown: doc.messageMarkdown) == doc, "\(doc.messageMarkdown)")
+        let link = Document(paragraphs: [Paragraph(inlines: [.text(text, TextStyle(formats: [.bold], link: "https://x.org/?a=1&copy;=2&b=(&lt;)"))])])
+        #expect(Document(markdown: link.markdown) == link, "\(link.markdown)")
+        let code = Document(paragraphs: [Paragraph(inlines: [.text(text, TextStyle(formats: [.inlineCode]))])])
+        #expect(Document(markdown: code.markdown) == code, "\(code.markdown)")
+    }
+
+    @Test func plainAmpersandsStayReadable() {
+        #expect(Document(plainText: "R&D & a&b; c").markdown == "R&D & a\\&b; c")
+        #expect(document("<a href=\"https://x.org/?a=1&b=2\">l</a>").markdown == "[l](https://x.org/?a=1&b=2)")
+    }
+
     @Test func codeSpanWithBackticks() {
         #expect(document("<code>a`b</code>").markdown == "``a`b``")
     }

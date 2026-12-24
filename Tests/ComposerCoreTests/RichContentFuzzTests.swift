@@ -13,7 +13,7 @@ import Testing
 
     private static func document(seed: UInt64) -> Document {
         var random = Generator(state: seed &* 0x9E3779B97F4A7C15)
-        let words = ["a", "b||c", "|", "||", "#", "x # y", "|||", "\\", "\\|", "1.", ":p:", "e e", "<i>", "&"]
+        let words = ["a", "b||c", "|", "||", "#", "x # y", "|||", "\\", "\\|", "1.", ":p:", "e e", "<i>", "&", "&amp;"]
         let containers: [[BlockContainer]] = [[], [], [.quote], [.list(.unordered)], [.quote, .list(.unordered)]]
         return Document(paragraphs: (0..<Int.random(in: 1...4, using: &random)).map { _ in
             var inlines: [Inline] = []

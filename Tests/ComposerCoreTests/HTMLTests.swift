@@ -172,6 +172,28 @@ func document(_ markup: String) -> Document {
         #expect(Document(html: "<p>a</p><p></p><ul><li></li></ul>").debugDescription == "a\n\n-")
     }
 
+    @Test(arguments: [
+        ("<div><p>a</p></div>", "a"),
+        ("<div><div><p>a</p><p>b</p></div></div>c", "a\nb\nc"),
+        ("<div>\n  <h1>a</h1>\n</div>", "h1. a"),
+        ("<p><ul><li><div><p>a</p></div></li></ul>", "- a"),
+        ("<blockquote><div><p>a</p></div></blockquote>", "> a"),
+        ("<div><pre>a</pre></div>", "``` a"),
+        ("<div>a<p>b</p></div>", "a\nb"),
+        // An element that is empty itself still is a line.
+        ("<div><p></p></div>b", "\nb"),
+        ("<div></div><p>b</p>", "\nb"),
+        ("<div><br></div><p>b</p>", "<br>\nb"),
+        // The level moves to the block that holds the heading's text.
+        ("<h1><div>a</div></h1>b", "h1. a\nb"),
+        ("<h2><p><b>a</b></p></h2><p>b</p>", "h2. <b>a</b>\nb"),
+        ("<h1><h3>a</h3></h1>", "h3. a"),
+        ("<h1><ul><li>a</li></ul></h1><p>b</p>", "- a\nb"),
+    ])
+    func blockInsideAnotherAddsNoEmptyParagraph(html: String, expected: String) {
+        #expect(Document(html: html).debugDescription == expected)
+    }
+
     @Test func malformedMarkupDegradesToText() {
         #expect(Document(html: "a < b <3 </").debugDescription == "a < b <3 </")
         #expect(Document(html: "<b>unclosed").debugDescription == "<b>unclosed</b>")
