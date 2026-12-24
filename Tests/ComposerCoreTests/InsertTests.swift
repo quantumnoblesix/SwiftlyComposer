@@ -254,6 +254,28 @@ import Testing
         #expect(m.debugMarkup == "```swift |")
     }
 
+    // MARK: Links
+
+    @Test func linkTextIsTruncated() {
+        var m = model("ab|")
+        m.characterLimit = 5
+        m.setLink("https://x.org", text: "cdefg")
+        #expect(m.debugMarkup == "ab<a href=\"https://x.org\">cde|</a>")
+        m = model("ab|")
+        m.characterLimit = 2
+        #expect(m.setLink("https://x.org", text: "c").textUpdate == .keep)
+        #expect(m.debugMarkup == "ab|")
+    }
+
+    @Test func editingALinkOverTheLimitKeepsAsMuchTextAsItHad() {
+        var m = model("<a href=\"https://x.org\">li|nk</a> and more")
+        m.characterLimit = 3
+        m.setLink("https://y.org", text: "link")
+        #expect(m.debugMarkup == "<a href=\"https://y.org\">link</a>| and more")
+        m.setLink("https://y.org", text: "longer")
+        #expect(m.debugMarkup == "<a href=\"https://y.org\">long</a>| and more")
+    }
+
     // MARK: Mentions
 
     @Test func mentionMayExceedTheLimitWithoutItsSpace() {

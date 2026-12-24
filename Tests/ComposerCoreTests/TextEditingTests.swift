@@ -220,6 +220,14 @@ import Testing
         #expect(m.debugMarkup == "```swift a\n```swift |b")
     }
 
+    @Test func replacingFromCodeIntoFormattedTextKeepsCodePlain() {
+        var m = model("```swift a{b\nc<b>}|d</b><br><@Alice>")
+        m.enter()
+        #expect(m.debugMarkup == "```swift a\n```swift |d\n```swift Alice")
+        m.apply(.undo)
+        #expect(m.debugMarkup == "```swift a{b\nc<b>}|d</b><br><@Alice>")
+    }
+
     @Test func emptyQuoteParagraphLeavesQuote() {
         var m = model("> quote\n> |")
         m.enter()

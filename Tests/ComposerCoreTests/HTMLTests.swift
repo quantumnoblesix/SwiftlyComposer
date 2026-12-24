@@ -36,7 +36,7 @@ func document(_ markup: String) -> Document {
 
     @Test func quoteAndCodeBlock() {
         let doc = document("> a\n> - b\n``` let x = 1 < 2\n``` ")
-        #expect(doc.html == "<blockquote><p>a</p><ul><li>b</li></ul></blockquote><pre><code>let x = 1 &lt; 2\n</code></pre>")
+        #expect(doc.html == "<blockquote><p>a</p><ul><li>b</li></ul></blockquote><pre><code>let x = 1 &lt; 2\n\n</code></pre>")
     }
 
     @Test func codeBlockLanguage() {
@@ -86,6 +86,10 @@ func document(_ markup: String) -> Document {
         "- item\n- ``` code in item",
         "```swift let x\n```swift \n```swift let y\n```c++ int y\n``` plain",
         "- item\n- ```a&b\"<c> odd name",
+        "``` code\n``` ",
+        "``` \n``` code",
+        "``` \n``` ",
+        "``` \n``` \n``` code\n``` \n``` \nafter",
         "two  spaces and trailing ",
         "\u{00A0}nbsp & ampersand",
     ])
@@ -122,6 +126,17 @@ func document(_ markup: String) -> Document {
 
     @Test func multipleParagraphsInItemBecomeItems() {
         #expect(Document(html: "<ol><li><p>a</p><p>b</p></li></ol>").debugDescription == "1. a\n1. b")
+    }
+
+    @Test func messageHTMLKeepsEmptyLinesAtTheEdgesOfCode() {
+        let doc = document("``` \n``` code\n``` ")
+        #expect(doc.messageHTML == "<pre><code>\ncode\n\n</code></pre>")
+        #expect(Document(html: doc.messageHTML) == doc)
+    }
+
+    @Test func finalNewlineOfCodeIsNotALine() {
+        #expect(Document(html: "<pre><code>a\nb\n</code></pre>").debugDescription == "``` a\n``` b")
+        #expect(Document(html: "<pre>\n<code>a</code></pre>").debugDescription == "``` a")
     }
 
     @Test func preWithoutCodeAndLeadingNewline() {

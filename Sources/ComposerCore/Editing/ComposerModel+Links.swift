@@ -52,10 +52,14 @@ extension ComposerModel {
     /// Inserts `text` linked to `url` in place of the selection. When the
     /// selection touches a link, that whole link is replaced, so its text and
     /// URL can be edited together.
+    ///
+    /// `text` is cut to the room ``characterLimit`` leaves, but never to less
+    /// than the length of the text it replaces, so a link in content over the
+    /// limit can still be edited.
     @discardableResult
     public mutating func setLink(_ url: String, text: String) -> ComposerUpdate {
         let url = Self.normalizedLinkURL(url)
-        let text = String(text.removingAttachmentCharacters().map { $0 == "\n" || $0 == Inline.lineBreakCharacter ? " " : $0 })
+        var text = String(text.removingAttachmentCharacters().map { $0 == "\n" || $0 == Inline.lineBreakCharacter ? " " : $0 })
         guard !url.isEmpty, !text.isEmpty else { return makeUpdate(.keep) }
 
         let range: TextRange
@@ -66,6 +70,10 @@ extension ComposerModel {
             range = links(touching: selection).first?.range ?? selection
         case .create, .createWithText:
             range = selection
+        }
+        if let room = characterRoom(replacing: range) {
+            text = String(text.prefix(max(room, document.slice(range).plainText.count)))
+            guard !text.isEmpty else { return makeUpdate(.keep) }
         }
         var style = insertionStyle(for: range)
         style.link = url
