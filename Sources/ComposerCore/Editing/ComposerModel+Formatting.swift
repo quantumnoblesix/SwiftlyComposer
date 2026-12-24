@@ -142,6 +142,7 @@ extension ComposerModel {
 
     /// Turns the selected paragraphs into code lines, or back into paragraphs.
     /// Converting drops formatting, links and list membership, and spells out mentions.
+    /// Paragraphs converted together with existing code lines join their block, language included.
     mutating func toggleCodeBlock() -> ComposerUpdate {
         let indices = selectedParagraphs
         if indices.allSatisfy({ document.paragraphs[$0].isCodeBlock }) {
@@ -152,16 +153,20 @@ extension ComposerModel {
 
         let first = document.location(of: selection.start)
         let last = document.location(of: selection.end)
+        var codeBlock = document.paragraphs[indices].first(where: \.isCodeBlock)?.containers.last ?? .codeBlock()
         var paragraphs: [Paragraph] = []
         var newStart = selection.start
         var newEnd = selection.end
         var offset = 0
         for (index, paragraph) in document.paragraphs.enumerated() {
             let converts = indices.contains(index) && !paragraph.isCodeBlock
+            if indices.contains(index), paragraph.isCodeBlock, let container = paragraph.containers.last {
+                codeBlock = container
+            }
             func mapped(_ local: Int) -> Int { converts ? paragraph.codeLineOffset(for: local) : local }
             if first.paragraph == index { newStart = offset + mapped(first.offset) }
             if last.paragraph == index { newEnd = offset + mapped(last.offset) }
-            for line in converts ? paragraph.convertedToCodeLines() : [paragraph] {
+            for line in converts ? paragraph.convertedToCodeLines(in: codeBlock) : [paragraph] {
                 paragraphs.append(line)
                 offset += line.length + 1
             }

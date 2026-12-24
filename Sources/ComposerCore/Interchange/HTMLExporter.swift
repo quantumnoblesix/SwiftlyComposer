@@ -51,8 +51,10 @@ enum HTMLExporter {
                     html += "<li>\(render(item, context: .listItem, flavor: flavor))</li>"
                 }
                 html += "</\(tag)>"
-            case .codeBlock(let lines):
-                html += "<pre><code>\(escapeText(lines.joined(separator: "\n")))</code></pre>"
+            case .codeBlock(let language, let lines):
+                let classAttribute = language.flatMap(BlockContainer.usableCodeLanguage)
+                    .map { " class=\"language-\(escapeAttribute($0))\"" } ?? ""
+                html += "<pre><code\(classAttribute)>\(escapeText(lines.joined(separator: "\n")))</code></pre>"
             }
             previousWasParagraph = false
         }

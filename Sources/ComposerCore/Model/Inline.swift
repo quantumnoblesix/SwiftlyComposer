@@ -48,7 +48,8 @@ public struct Mention: Hashable, Sendable {
 
 /// A piece of paragraph content.
 public enum Inline: Hashable, Sendable {
-    /// Styled text. Never contains `"\n"` or ``Inline/lineBreakCharacter``.
+    /// Styled text. Never contains `"\n"` or ``Inline/lineBreakCharacter``, and
+    /// a ``Paragraph`` drops any ``Inline/attachmentCharacter`` in it.
     case text(String, TextStyle)
     /// A soft line break inside a paragraph (Shift-Enter, `<br>`).
     case lineBreak
@@ -107,6 +108,22 @@ extension Array where Element == Inline {
     var renderedText: String { map(\.renderedText).joined() }
 
     var plainText: String { map(\.plainText).joined() }
+
+    /// Removes stray ``Inline/attachmentCharacter``s from the text, so that only
+    /// mentions produce one.
+    func removingAttachmentCharacters() -> [Inline] {
+        map { inline in
+            switch inline {
+            case .text(let string, let style):
+                return .text(string.removingAttachmentCharacters(), style)
+            case .lineBreak:
+                return .lineBreak
+            case .mention(var mention):
+                mention.displayText = mention.displayText.removingAttachmentCharacters()
+                return .mention(mention)
+            }
+        }
+    }
 
     /// Merges neighbouring text runs with equal styles and drops empty ones.
     func normalized() -> [Inline] {
@@ -183,6 +200,14 @@ extension Array where Element == Inline {
 }
 
 extension String {
+    /// The string without ``Inline/attachmentCharacter``. Works on Unicode scalars,
+    /// because a following combining character hides it from a `Character` comparison.
+    func removingAttachmentCharacters() -> String {
+        let attachments = Inline.attachmentCharacter.unicodeScalars
+        guard unicodeScalars.contains(where: attachments.contains) else { return self }
+        return String(String.UnicodeScalarView(unicodeScalars.filter { !attachments.contains($0) }))
+    }
+
     /// Splits the string at a UTF-16 offset, moving back to a Unicode scalar
     /// boundary if the offset falls inside a surrogate pair.
     func split(atUTF16Offset offset: Int) -> (String, String) {

@@ -12,7 +12,7 @@ public struct AutoFormatting: OptionSet, Hashable, Sendable {
     public static let orderedList = AutoFormatting(rawValue: 1 << 1)
     /// `> ` at the start of a line starts a quote.
     public static let quote = AutoFormatting(rawValue: 1 << 2)
-    /// A line of three backticks (optionally followed by a language) turns into a code block on Return.
+    /// A line of three backticks, optionally followed by a language, turns into a code block (in that language) on Return.
     public static let codeBlock = AutoFormatting(rawValue: 1 << 3)
     /// `**text**` or `__text__` becomes bold.
     public static let bold = AutoFormatting(rawValue: 1 << 4)
@@ -171,7 +171,7 @@ extension ComposerModel {
         return makeUpdate(.replaceAll(document, selection: selection))
     }
 
-    /// A paragraph that is only ```` ``` ```` (and a language) becomes an empty code block line.
+    /// A paragraph that is only ```` ``` ```` (and a language) becomes an empty line of a code block in that language.
     mutating func autoFormatCodeFence() -> Bool {
         guard autoFormatting.contains(.codeBlock), selection.isEmpty else { return false }
         let index = document.paragraphIndex(containing: selection.start)
@@ -184,8 +184,9 @@ extension ComposerModel {
               text.dropFirst(3).allSatisfy({ $0.isLetter || $0.isNumber || "+-#._".contains($0) })
         else { return false }
 
+        let language = BlockContainer.usableCodeLanguage(text.dropFirst(3))
         document.paragraphs[index] = Paragraph(
-            containers: paragraph.containers.filter { $0.listStyle == nil } + [.codeBlock]
+            containers: paragraph.containers.filter { $0.listStyle == nil } + [.codeBlock(language: language)]
         )
         selection = .cursor(start)
         pendingFormats = [:]

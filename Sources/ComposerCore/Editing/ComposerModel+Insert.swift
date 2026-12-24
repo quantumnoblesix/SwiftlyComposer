@@ -6,11 +6,27 @@ extension ComposerModel {
     /// paragraphs without blocks of their own take the blocks of the paragraph
     /// at the cursor (pasting lines into a list adds items). In a code block,
     /// the content's plain text is inserted.
+    ///
+    /// Content that does not fit in ``characterLimit`` is cut at the end, before
+    /// a mention that would not fit whole.
     @discardableResult
     public mutating func insert(_ fragment: Document) -> ComposerUpdate {
         guard !fragment.isEmpty || fragment.paragraphs.count > 1 else { return makeUpdate(.keep) }
         let startLocation = document.location(of: selection.start)
-        if document.paragraphs[startLocation.paragraph].isCodeBlock {
+        let isInCodeBlock = document.paragraphs[startLocation.paragraph].isCodeBlock
+
+        var fragment = fragment
+        if let room = characterRoom(replacing: selection) {
+            // A pasted block starts on a new line when there is text before the cursor.
+            let addsParagraphBreak = !isInCodeBlock && startLocation.offset > 0
+                && !fragment.paragraphs[0].containers.isEmpty
+            fragment = fragment.prefix(max(0, addsParagraphBreak ? room - 1 : room))
+            if fragment.isEmpty, fragment.paragraphs.count == 1 {
+                return replaceText("")
+            }
+        }
+
+        if isInCodeBlock {
             return replaceText(fragment.plainText)
         }
         if fragment.paragraphs.count == 1, fragment.paragraphs[0].containers.isEmpty {
@@ -51,6 +67,39 @@ extension ComposerModel {
 }
 
 extension Document {
+    /// The start of the document, up to `count` characters of ``plainText``.
+    /// Ends before a mention that does not fit whole.
+    func prefix(_ count: Int) -> Document {
+        let text = plainText
+        let kept = text.prefix(count)
+        guard kept.endIndex < text.endIndex else { return self }
+
+        // What is left to take, in UTF-16 code units of the plain text.
+        var remaining = kept.utf16.count
+        var result: [Paragraph] = []
+        for paragraph in paragraphs {
+            if !result.isEmpty {
+                guard remaining > 0 else { break }
+                remaining -= 1
+            }
+            var inlines: [Inline] = []
+            for inline in paragraph.inlines {
+                let length = inline.plainText.utf16.count
+                guard length <= remaining else {
+                    if case .text(let string, let style) = inline {
+                        inlines.append(.text(string.split(atUTF16Offset: remaining).0, style))
+                    }
+                    result.append(Paragraph(containers: paragraph.containers, inlines: inlines))
+                    return Document(paragraphs: result)
+                }
+                inlines.append(inline)
+                remaining -= length
+            }
+            result.append(Paragraph(containers: paragraph.containers, inlines: inlines))
+        }
+        return Document(paragraphs: result)
+    }
+
     /// The part of the document inside `range`, e.g. to copy a selection.
     /// A slice of a single paragraph keeps only its inline content, so
     /// pasting it does not bring the paragraph's blocks along.

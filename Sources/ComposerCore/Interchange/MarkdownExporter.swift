@@ -60,10 +60,14 @@ enum MarkdownExporter {
                 let content = render(item, flavor: flavor, inListItem: true)
                 return prefixLines(of: content, first: marker, rest: String(repeating: " ", count: marker.count))
             }.joined(separator: "\n")
-        case .codeBlock(let lines):
+        case .codeBlock(let language, let lines):
             let code = lines.joined(separator: "\n")
             let fence = String(repeating: "`", count: max(3, longestRun(of: "`", in: code) + 1))
-            return "\(fence)\n\(code)\n\(fence)"
+            // Markdown decodes backslash escapes and character references after the fence.
+            let info = (language.flatMap(BlockContainer.usableCodeLanguage) ?? "")
+                .replacing("\\", with: "\\\\")
+                .replacing("&", with: "&amp;")
+            return "\(fence)\(info)\n\(code)\n\(fence)"
         }
     }
 

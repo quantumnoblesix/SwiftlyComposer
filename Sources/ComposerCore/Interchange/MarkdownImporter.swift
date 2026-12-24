@@ -48,8 +48,10 @@ struct MarkdownImporter {
         case let code as CodeBlock:
             var text = code.code
             if text.hasSuffix("\n") { text.removeLast() }
+            let language = code.language?.split(whereSeparator: \.isWhitespace).first
+                .flatMap { BlockContainer.usableCodeLanguage($0) }
             for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-                paragraphs.append(Paragraph(containers: containers + [.codeBlock], inlines: [.text(String(line), .plain)]))
+                paragraphs.append(Paragraph(containers: containers + [.codeBlock(language: language)], inlines: [.text(String(line), .plain)]))
             }
         case let html as HTMLBlock:
             let imported = HTMLImporter.paragraphs(from: html.rawHTML)

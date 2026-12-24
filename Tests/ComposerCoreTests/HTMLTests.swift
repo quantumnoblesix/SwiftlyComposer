@@ -39,6 +39,22 @@ func document(_ markup: String) -> Document {
         #expect(doc.html == "<blockquote><p>a</p><ul><li>b</li></ul></blockquote><pre><code>let x = 1 &lt; 2\n</code></pre>")
     }
 
+    @Test func codeBlockLanguage() {
+        let doc = document("```swift let x\n```swift let y\n``` z")
+        #expect(doc.html == "<pre><code class=\"language-swift\">let x\nlet y</code></pre><pre><code>z</code></pre>")
+        #expect(doc.messageHTML == doc.html)
+    }
+
+    @Test func codeBlockLanguageIsEscapedOrLeftOut() {
+        func html(_ language: String) -> String {
+            Document(paragraphs: [Paragraph(containers: [.codeBlock(language: language)], inlines: [.text("x", .plain)])]).messageHTML
+        }
+        #expect(html("a\"<b>&") == "<pre><code class=\"language-a&quot;&lt;b&gt;&amp;\">x</code></pre>")
+        for language in ["", "a b", "a`b", "a\u{FFFC}"] {
+            #expect(html(language) == "<pre><code>x</code></pre>")
+        }
+    }
+
     @Test func messageFlavorJoinsTopLevelParagraphs() {
         let doc = document("one\n\nthree\n- item\nafter")
         #expect(doc.messageHTML == "one<br /><br />three<ul><li>item</li></ul>after")
@@ -68,6 +84,8 @@ func document(_ markup: String) -> Document {
         "> quote\n> - item\n> > nested quote",
         "``` code < html\n``` \n```   indented",
         "- item\n- ``` code in item",
+        "```swift let x\n```swift \n```swift let y\n```c++ int y\n``` plain",
+        "- item\n- ```a&b\"<c> odd name",
         "two  spaces and trailing ",
         "\u{00A0}nbsp & ampersand",
     ])
@@ -108,6 +126,26 @@ func document(_ markup: String) -> Document {
 
     @Test func preWithoutCodeAndLeadingNewline() {
         #expect(Document(html: "<pre>\nline 1\n  line 2\n</pre>").debugDescription == "``` line 1\n```   line 2")
+    }
+
+    @Test(arguments: [
+        ("<pre><code class=\"language-swift\">x</code></pre>", "```swift x"),
+        ("<pre><code class='hljs language-c++ dark'>x</code></pre>", "```c++ x"),
+        ("<pre class=\"language-swift\">x</pre>", "```swift x"),
+        ("<pre class=\"language-js\"><code class=\"language-swift\">x</code></pre>", "```swift x"),
+        ("<pre class=\"language-js\"><code>x</code></pre>", "```js x"),
+        ("<pre><code class=\"language-\">x</code></pre>", "``` x"),
+        ("<pre><code class=\"language-a`b\">x</code></pre>", "``` x"),
+        ("<pre><code class=\"swift\">x</code></pre>", "``` x"),
+        ("<pre><code class=\"language-swift\">x</code></pre><pre>y</pre>", "```swift x\n``` y"),
+    ])
+    func codeBlockLanguage(html: String, expected: String) {
+        #expect(Document(html: html).debugDescription == expected)
+    }
+
+    @Test func dropsAttachmentCharacters() {
+        let html = "<p>a\u{FFFC}b&#xFFFC;</p><pre>c\u{FFFC}</pre><a href=\"#\" data-mention-type=\"at-room\">\u{FFFC}</a>"
+        #expect(Document(html: html).debugDescription == "ab\n``` c\n<@@room>")
     }
 
     @Test func skipsReplyFallbackScriptsAndComments() {

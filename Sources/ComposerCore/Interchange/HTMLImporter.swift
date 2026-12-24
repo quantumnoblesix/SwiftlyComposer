@@ -1,7 +1,8 @@
 /// Builds paragraphs from an HTML fragment.
 ///
 /// Supported: `p`, `div`, headings (as paragraphs), `br`, `blockquote`,
-/// `ul`/`ol` (with `start`)/`li`, `pre` (with or without `code`), `b`/`strong`,
+/// `ul`/`ol` (with `start`)/`li`, `pre` (with or without `code`, and with a
+/// `language-…` class on either), `b`/`strong`,
 /// `i`/`em`, `u`/`ins`, `s`/`del`/`strike`, `code`, `a[href]`, and mentions
 /// written as `a[data-mention-type]`. Other elements are transparent;
 /// `script`, `style`, `head` and Matrix reply fallbacks (`mx-reply`) are skipped.
@@ -40,6 +41,9 @@ struct HTMLImporter {
     private var lists: [(ListStyle, Int)] = []
     private var frames: [Frame] = []
     private var preformattedText: String?
+    /// The languages named by the open `pre` and by the first `code` in it.
+    private var preLanguage: String?
+    private var codeLanguage: String?
     private var mention: PendingMention?
     private var skippedDepth = 0
 
@@ -89,6 +93,9 @@ struct HTMLImporter {
         }
         if Self.voidElements.contains(name) { return }
         if preformattedText != nil || mention != nil {
+            if name == "code", preformattedText != nil, codeLanguage == nil {
+                codeLanguage = Self.language(fromClass: attributes["class"])
+            }
             if !selfClosing { frames.append(Frame(name: name, kind: .transparent)) }
             return
         }
@@ -119,6 +126,8 @@ struct HTMLImporter {
             kind = .listItem(emittedBefore: paragraphs.count)
         case "pre":
             preformattedText = ""
+            preLanguage = Self.language(fromClass: attributes["class"])
+            codeLanguage = nil
             kind = .preformatted
         case "a" where attributes["data-mention-type"] != nil:
             let type = attributes["data-mention-type"]
@@ -142,6 +151,15 @@ struct HTMLImporter {
         } else {
             frames.append(Frame(name: name, kind: kind))
         }
+    }
+
+    /// The language in a class list such as `hljs language-swift`.
+    private static func language(fromClass classes: String?) -> String? {
+        let prefix = "language-"
+        return classes?.split(whereSeparator: \.isWhitespace).lazy
+            .filter { $0.hasPrefix(prefix) }
+            .compactMap { BlockContainer.usableCodeLanguage($0.dropFirst(prefix.count)) }
+            .first
     }
 
     private func style(for name: String, attributes: [String: String]) -> TextStyle? {
@@ -203,8 +221,9 @@ struct HTMLImporter {
             preformattedText = nil
             if text.hasPrefix("\n") { text.removeFirst() }
             if text.hasSuffix("\n") { text.removeLast() }
+            let codeBlock = BlockContainer.codeBlock(language: codeLanguage ?? preLanguage)
             for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-                paragraphs.append(Paragraph(containers: containers + [.codeBlock], inlines: [.text(String(line), .plain)]))
+                paragraphs.append(Paragraph(containers: containers + [codeBlock], inlines: [.text(String(line), .plain)]))
             }
         case .inline:
             styles.removeLast()
@@ -229,6 +248,7 @@ struct HTMLImporter {
 
     private mutating func appendText(_ text: String) {
         guard skippedDepth == 0 else { return }
+        let text = text.removingAttachmentCharacters()
         if preformattedText != nil {
             preformattedText? += text
             return
