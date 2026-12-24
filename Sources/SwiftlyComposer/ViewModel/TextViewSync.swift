@@ -11,6 +11,9 @@ import UniformTypeIdentifiers
 /// text in place. Return and deleting a paragraph break are handled by the
 /// model directly, because their meaning depends on blocks (leaving a list,
 /// outdenting). Commands such as formatting re-render from the model.
+///
+/// While Writing Tools rewrites the text, nothing is replayed; its result reaches the
+/// model as one change when the session ends.
 @MainActor
 final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler {
     private unowned let viewModel: ComposerViewModel
@@ -19,6 +22,16 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
     private let attachmentCache = MentionAttachmentCache()
     /// The Markdown before the input being composed, to keep it within the character limit.
     private var committedPlainText = ""
+    private var replacements = ReplacementHistory()
+    /// Set while Writing Tools changes the text.
+    private var writingToolsSession: WritingToolsSession?
+    /// Whether the look changed during a Writing Tools session, to redraw after it.
+    private var needsRerender = false
+
+    /// The suggestion list, as controlled from the keyboard.
+    let suggestionNavigator = SuggestionNavigator()
+    /// Opens the link editor for ⌘K. The shortcut isn't offered without it.
+    var onEditLink: (() -> Void)?
 
     init(viewModel: ComposerViewModel) {
         self.viewModel = viewModel
@@ -53,10 +66,27 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
             }
             return
         }
-        perform { $0.apply(action) }
+        switch action {
+        case .undo:
+            commitPendingInput()
+            present(replacements.undo(&viewModel.model))
+        case .redo:
+            commitPendingInput()
+            present(replacements.redo(&viewModel.model))
+        default:
+            perform { $0.apply(action) }
+        }
     }
 
+    /// Shows the result of a change to the model.
     func render(_ update: ComposerUpdate) {
+        if case .replaceAll = update.textUpdate {
+            replacements.didEdit(canUndo: update.actionStates[.undo] == .enabled)
+        }
+        present(update)
+    }
+
+    private func present(_ update: ComposerUpdate) {
         switch update.textUpdate {
         case .keep:
             break
@@ -68,7 +98,17 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
         publish(update)
     }
 
+    /// Replaces the whole content as one undo step.
+    private func replaceContent(with document: Document, selection: TextRange) {
+        replacements.willReplace(viewModel.model)
+        present(viewModel.model.setContent(document, selection: selection))
+    }
+
     func rerender() {
+        guard writingToolsSession == nil else {
+            needsRerender = true
+            return
+        }
         attachmentCache.attachments.removeAll()
         if viewModel.isPlainTextMode {
             setPlainText(viewModel.plainText)
@@ -131,6 +171,8 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
     private func publish(_ update: ComposerUpdate) {
         let model = viewModel.model
         viewModel.actionStates = update.actionStates
+        if replacements.canUndo { viewModel.actionStates[.undo] = .enabled }
+        if replacements.canRedo { viewModel.actionStates[.redo] = .enabled }
         viewModel.linkAction = update.linkAction
         viewModel.suggestion = viewModel.offered(update.suggestion)
         viewModel.isEmpty = model.document.paragraphs == [Paragraph()]
@@ -162,12 +204,12 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
     // MARK: - View → model
 
     func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-        guard !viewModel.isPlainTextMode, !isApplying, textView.markedTextRange == nil else { return true }
+        guard !viewModel.isPlainTextMode, !isApplying, writingToolsSession == nil, textView.markedTextRange == nil else { return true }
         commitPendingInput()
 
         if text == "\n" {
             if viewModel.returnKeyBehavior == .send {
-                viewModel.send()
+                if !chooseSuggestion() { viewModel.send() }
                 return false
             }
             if TextRange(range) != viewModel.model.selection {
@@ -195,6 +237,10 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
 
     func textViewDidChange(_ textView: UITextView) {
         guard !isApplying else { return }
+        guard writingToolsSession == nil else {
+            updateContentHeight()
+            return
+        }
         if viewModel.isPlainTextMode {
             plainTextDidChange()
             return
@@ -209,6 +255,7 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
 
     /// Called when marked text is committed or dictation finishes.
     func inputDidCommit() {
+        guard writingToolsSession == nil else { return }
         if viewModel.isPlainTextMode, !isApplying, textView.markedTextRange == nil, textView.text != committedPlainText {
             plainTextDidChange()
             return
@@ -220,7 +267,8 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
     }
 
     func textViewDidChangeSelection(_ textView: UITextView) {
-        guard !isApplying, !viewModel.isPlainTextMode, textView.markedTextRange == nil, !self.textView.isAwaitingDictation,
+        guard !isApplying, !viewModel.isPlainTextMode, writingToolsSession == nil,
+              textView.markedTextRange == nil, !self.textView.isAwaitingDictation,
               textView.textStorage.string == viewModel.model.document.renderedText
         else { return }
         let range = TextRange(textView.selectedRange)
@@ -238,6 +286,7 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
 
     /// Commits marked (IME) text and brings the model up to date with the view.
     private func commitPendingInput() {
+        finishWritingTools(stopping: true)
         if textView.markedTextRange != nil {
             textView.unmarkText()
         }
@@ -249,9 +298,14 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
     /// Replays the difference between the view's text and the model's on the model.
     private func reconcile() {
         defer { pendingEdit = nil }
+        let images = removeInsertedImages()
+        defer { textView.deliver(images ?? []) }
         let viewText = textView.textStorage.string
         let modelText = viewModel.model.document.renderedText
-        guard viewText != modelText else { return }
+        guard viewText != modelText else {
+            if images != nil { render(viewModel.model.select(TextRange(textView.selectedRange))) }
+            return
+        }
 
         let range: TextRange
         let replacement: String
@@ -277,6 +331,35 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
            viewSelection != viewModel.model.selection {
             render(viewModel.model.select(viewSelection))
         }
+    }
+
+    /// Takes Genmoji, stickers and images that reached the text some other way out of it, so
+    /// that no placeholder character stays. Returns `nil` if there was nothing to remove.
+    private func removeInsertedImages() -> [ComposerInsertedImage]? {
+        // Dictation shows a placeholder of its own until its result is in.
+        guard textView.markedTextRange == nil, !textView.isAwaitingDictation else { return nil }
+        let storage = textView.textStorage
+        let found = InsertedImages.find(in: storage) { attachment in
+            !viewModel.isPlainTextMode && attachmentCache.attachments.values.contains { $0 === attachment }
+        }
+        guard !found.isEmpty else { return nil }
+
+        let selection = textView.selectedRange
+        func adjusted(_ offset: Int) -> Int { offset - found.count { $0.range.location < offset } }
+        let start = adjusted(selection.location)
+        isApplying = true
+        defer { isApplying = false }
+        textView.inputDelegate?.textWillChange(textView)
+        storage.beginEditing()
+        for (range, _) in found.reversed() { storage.deleteCharacters(in: range) }
+        storage.endEditing()
+        textView.inputDelegate?.textDidChange(textView)
+        textView.selectedRange = NSRange(location: start, length: adjusted(NSMaxRange(selection)) - start)
+        if viewModel.isPlainTextMode {
+            // UIKit's own undo steps no longer fit the text.
+            textView.undoManager?.removeAllActions()
+        }
+        return found.compactMap(\.image)
     }
 
     /// The smallest replacement that turns `old` into `new`, on Unicode scalar boundaries.
@@ -317,6 +400,7 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
     // MARK: - Plain-text mode
 
     func plainTextModeDidChange() {
+        finishWritingTools(stopping: true)
         if viewModel.isPlainTextMode {
             if textView.markedTextRange != nil { textView.unmarkText() }
             if textView.textStorage.string != viewModel.model.document.renderedText { reconcile() }
@@ -332,6 +416,8 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
     }
 
     private func plainTextDidChange() {
+        let images = removeInsertedImages()
+        defer { textView.deliver(images ?? []) }
         if textView.markedTextRange == nil {
             limitPlainText()
             committedPlainText = textView.text
@@ -358,6 +444,7 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
     }
 
     func setPlainText(_ text: String) {
+        finishWritingTools(stopping: true)
         isApplying = true
         defer { isApplying = false }
         let attributes: [NSAttributedString.Key: Any] = [.font: viewModel.style.font, .foregroundColor: viewModel.style.textColor]
@@ -372,11 +459,102 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
         updateContentHeight()
     }
 
+    // MARK: - Writing Tools
+
+    func textViewWritingToolsWillBegin(_ textView: UITextView) {
+        finishWritingTools()
+        commitInput()
+        writingToolsSession = WritingToolsSession(
+            isPlainText: viewModel.isPlainTextMode,
+            document: viewModel.model.document,
+            text: textView.textStorage,
+            style: viewModel.style
+        )
+        viewModel.suggestion = nil
+    }
+
+    func textViewWritingToolsDidEnd(_ textView: UITextView) {
+        finishWritingTools()
+    }
+
+    func textView(_ textView: UITextView, writingToolsIgnoredRangesInEnclosingRange enclosingRange: NSRange) -> [NSValue] {
+        let document = viewModel.model.document
+        return WritingToolsSession.protectedRanges(
+            in: enclosingRange,
+            of: textView.textStorage,
+            document: textView.textStorage.string == document.renderedText ? document : nil,
+            isPlainText: viewModel.isPlainTextMode,
+            style: viewModel.style
+        ).map { NSValue(range: $0) }
+    }
+
+    /// Ends the Writing Tools session, if there is one, and takes over what it left in the
+    /// text view. A discarded result changes nothing. Pass `stopping` when the composer
+    /// can't wait for the session to end, e.g. to send the message.
+    private func finishWritingTools(stopping: Bool = false) {
+        guard writingToolsSession != nil else { return }
+        if stopping, #available(iOS 18.2, *), textView.isWritingToolsActive {
+            // May report the end of the session before it returns.
+            textView.writingToolsCoordinator.stopWritingTools()
+        }
+        guard let session = writingToolsSession else { return }
+        writingToolsSession = nil
+        let redraws = needsRerender
+        needsRerender = false
+        if redraws { attachmentCache.attachments.removeAll() }
+
+        if session.isPlainText {
+            // The result isn't cut to the character limit; the counter shows what is too much.
+            committedPlainText = textView.text
+            plainTextDidChange()
+            if redraws { rerender() }
+            return
+        }
+        let selection = TextRange(textView.selectedRange)
+        if let document = session.document(from: textView.textStorage) {
+            replaceContent(with: document, selection: selection)
+        } else {
+            show(viewModel.model.document, selection: viewModel.model.selection)
+            render(viewModel.model.select(selection))
+        }
+    }
+
     // MARK: - ComposerTextViewHandler
 
+    /// The arrow keys, Tab, Return and Escape belong to the list while it has rows for what
+    /// is being typed, except in text that an input method is still composing.
+    var isChoosingSuggestion: Bool {
+        guard writingToolsSession == nil, textView.markedTextRange == nil, let suggestion = viewModel.suggestion else { return false }
+        return suggestionNavigator.hasItems(for: suggestion)
+    }
+
+    func moveSuggestionHighlight(by offset: Int) {
+        guard isChoosingSuggestion else { return }
+        suggestionNavigator.moveHighlight(by: offset)
+        // VoiceOver stays in the text field, so it wouldn't read the row by itself.
+        if UIAccessibility.isVoiceOverRunning, let item = suggestionNavigator.highlightedItem {
+            UIAccessibility.post(notification: .announcement, argument: item.title)
+        }
+    }
+
+    func chooseSuggestion() -> Bool {
+        isChoosingSuggestion && suggestionNavigator.chooseHighlighted()
+    }
+
+    var canEditLink: Bool {
+        onEditLink != nil && !viewModel.isPlainTextMode && viewModel.linkAction != .disabled
+    }
+
+    func editLink() {
+        guard canEditLink else { return }
+        commitInput()
+        onEditLink?()
+    }
+
     func handleReturn() -> Bool {
+        guard writingToolsSession == nil else { return false }
         if viewModel.returnKeyBehavior == .send {
-            viewModel.send()
+            if !chooseSuggestion() { viewModel.send() }
             return true
         }
         guard !viewModel.isPlainTextMode else { return false }
@@ -393,6 +571,10 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
     }
 
     func handleEscape() -> Bool {
+        if isChoosingSuggestion, let suggestion = viewModel.suggestion {
+            suggestionNavigator.dismiss(suggestion)
+            return true
+        }
         guard viewModel.mode != .newMessage else { return false }
         viewModel.cancelMode()
         return true
@@ -426,6 +608,7 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
     /// Commits marked text and brings the model up to date before reading it.
     func commitInput() {
         guard !viewModel.isPlainTextMode else {
+            finishWritingTools(stopping: true)
             if textView.markedTextRange != nil { textView.unmarkText() }
             return
         }
@@ -435,7 +618,7 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
     /// Backspace at the start of a paragraph leaves or outdents blocks, so the
     /// model handles it instead of UIKit.
     func handleBackspaceAtParagraphStart() -> Bool {
-        guard !viewModel.isPlainTextMode else { return false }
+        guard !viewModel.isPlainTextMode, writingToolsSession == nil else { return false }
         commitPendingInput()
         let model = viewModel.model
         guard model.selection.isEmpty else { return false }
@@ -447,6 +630,7 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
     }
 
     func paste(from pasteboard: UIPasteboard) {
+        if let url = Self.link(on: pasteboard), linkSelection(to: url) { return }
         if let data = pasteboard.data(forPasteboardType: UTType.html.identifier),
            let html = String(data: data, encoding: .utf8) {
             let fragment = Document(html: html, mentionDetector: viewModel.model.mentionDetector)
@@ -456,7 +640,52 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
         }
     }
 
+    /// The pasteboard's text if it is nothing but a web or email link.
+    private static func link(on pasteboard: UIPasteboard) -> String? {
+        guard pasteboard.numberOfItems == 1,
+              let text = (pasteboard.string ?? pasteboard.url?.absoluteString)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.contains(where: \.isWhitespace),
+              let url = URL(string: text)
+        else { return nil }
+        switch url.scheme?.lowercased() {
+        case "http", "https": return url.host()?.isEmpty == false ? text : nil
+        case "mailto": return text.count > "mailto:".count ? text : nil
+        default: return nil
+        }
+    }
+
+    /// Links the selected text as one undo step. Returns `false` if there is none that can
+    /// be linked: nothing selected, only spaces, code or a mention.
+    private func linkSelection(to url: String) -> Bool {
+        commitPendingInput()
+        let model = viewModel.model
+        guard !model.selection.isEmpty else { return false }
+        switch model.linkAction {
+        case .disabled, .createWithText:
+            return false
+        case .create:
+            perform { $0.setLink(url) }
+        case .edit:
+            let inlines = model.document.slice(model.selection).paragraphs.flatMap(\.inlines)
+            let isWhollyLinked = inlines.allSatisfy { inline in
+                if case .text(_, let style) = inline { style.link != nil } else { true }
+            }
+            if isWhollyLinked {
+                perform { $0.setLink(url) }
+            } else {
+                // The engine takes two steps to link text that is partly linked already.
+                var edited = model
+                edited.removeLinks()
+                edited.setLink(url)
+                replaceContent(with: edited.document, selection: edited.selection)
+            }
+        }
+        return true
+    }
+
     func copySelection(to pasteboard: UIPasteboard, cut: Bool) -> Bool {
+        // UIKit copies what Writing Tools shows, which the model doesn't have yet.
+        guard writingToolsSession == nil else { return false }
         commitPendingInput()
         let selection = viewModel.model.selection
         guard !selection.isEmpty else { return false }
