@@ -13,6 +13,7 @@ import Testing
         "- one\n- - nested\n1. numbered|",
         "> - quoted item|",
         "``` let x = 1\n``` |",
+        "```swift let x = 1\n```swift |\n> ```c++ y",
         "first\n\nthird|",
     ])
     func roundTrips(markup: String) {

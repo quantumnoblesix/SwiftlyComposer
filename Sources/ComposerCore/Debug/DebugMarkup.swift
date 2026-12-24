@@ -3,7 +3,8 @@
 ///
 /// One line per paragraph. A line starts with its containers, outermost
 /// first and separated by spaces: `>` quote, `-` bullet item, `1.` numbered
-/// item (`3.` for a list starting at 3), and ```` ``` ```` code line. The content follows:
+/// item (`3.` for a list starting at 3), and ```` ``` ```` code line (```` ```swift ````
+/// for a code block with a language). The content follows:
 ///
 /// - Formats: `<b>`, `<i>`, `<u>`, `<s>`, `<code>`, and links as `<a href="…">`.
 /// - Line breaks: `<br>`. Mentions: `<@Display Name>`. Any other `<` is literal text.
@@ -16,18 +17,21 @@ enum DebugMarkup {
         case .quote: ">"
         case .list(.unordered, _): "-"
         case .list(.ordered, let start): "\(start)."
-        case .codeBlock: "```"
+        case .codeBlock(let language): "```\(language ?? "")"
         }
     }
 
-    /// Reads one container token (`>`, `-`, `N.` or ```` ``` ````) followed by a space or the end of the line.
+    /// Reads one container token (`>`, `-`, `N.`, ```` ``` ```` or ```` ```language ````) followed by a space or the end of the line.
     private static func readContainer(from line: inout Substring) -> BlockContainer? {
         let word = line.prefix { $0 != " " }
         let container: BlockContainer
         switch word {
         case ">": container = .quote
         case "-": container = .list(.unordered)
-        case "```": container = .codeBlock
+        case "```": container = .codeBlock()
+        case _ where word.hasPrefix("```"):
+            guard let language = BlockContainer.usableCodeLanguage(word.dropFirst(3)) else { return nil }
+            container = .codeBlock(language: language)
         default:
             guard word.hasSuffix("."), let start = Int(word.dropLast()) else { return nil }
             container = .list(.ordered, start: start)

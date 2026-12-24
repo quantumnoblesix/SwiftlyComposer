@@ -4,6 +4,9 @@ extension ComposerModel {
     /// Inserts a mention in place of `suggestion` (the typed `@ali`) or of the
     /// selection, followed by a space unless one is already there.
     /// In a code block the mention's display text is inserted instead.
+    ///
+    /// The mention is inserted whole even when it exceeds ``characterLimit``,
+    /// but the space is left out when there is no room for it.
     @discardableResult
     public mutating func insertMention(_ mention: Mention, replacing suggestion: SuggestionPattern? = nil) -> ComposerUpdate {
         let range = (suggestion?.range ?? selection).clamped(to: document.length)
@@ -17,7 +20,9 @@ extension ComposerModel {
         let spaceFollows = end.offset < endParagraph.length
             && endParagraph.renderedText.character(atUTF16Offset: end.offset)?.isWhitespace == true
 
-        let update = replace(range, with: [.mention(mention)] + (spaceFollows ? [] : [.text(" ", .plain)]))
+        let hasRoomForSpace = characterRoom(replacing: range).map { $0 > mention.displayText.count } ?? true
+        let addsSpace = !spaceFollows && hasRoomForSpace
+        let update = replace(range, with: [.mention(mention)] + (addsSpace ? [.text(" ", .plain)] : []))
         guard spaceFollows else { return update }
         selection = .cursor(selection.start + 1)
         return makeUpdate(.replaceAll(document, selection: selection))

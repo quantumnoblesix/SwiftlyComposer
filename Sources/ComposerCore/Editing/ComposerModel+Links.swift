@@ -55,7 +55,7 @@ extension ComposerModel {
     @discardableResult
     public mutating func setLink(_ url: String, text: String) -> ComposerUpdate {
         let url = Self.normalizedLinkURL(url)
-        let text = String(text.map { $0 == "\n" || $0 == Inline.lineBreakCharacter ? " " : $0 })
+        let text = String(text.removingAttachmentCharacters().map { $0 == "\n" || $0 == Inline.lineBreakCharacter ? " " : $0 })
         guard !url.isEmpty, !text.isEmpty else { return makeUpdate(.keep) }
 
         let range: TextRange
@@ -167,6 +167,7 @@ extension ComposerModel {
 
     /// Replaces `range` with `inlines` as one undo step and puts the cursor after them.
     mutating func replace(_ range: TextRange, with inlines: [Inline]) -> ComposerUpdate {
+        let inlines = inlines.removingAttachmentCharacters()
         history.willEdit(.other, from: snapshot)
         removeText(in: range)
         insert(inlines, at: range.start)
