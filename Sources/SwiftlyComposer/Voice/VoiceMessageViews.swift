@@ -50,19 +50,28 @@ struct VoiceSessionView: View {
         let theme = viewModel.resolvedTheme
         VStack(spacing: theme.isUnified ? 2 : theme.metrics.spacing + 4) {
             capsule(theme: theme)
+                .disabled(viewModel.isSendingVoiceMessage)
             HStack(spacing: 0) {
                 Button { viewModel.deleteVoiceRecording() } label: {
                     CircleIcon(image: theme.icons.deleteRecording, theme: theme, tint: theme.colors.destructive)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(theme.strings.deleteRecording)
+                .disabled(viewModel.isSendingVoiceMessage)
                 .composerMorph(.leading, in: morph)
                 Spacer(minLength: 0)
                 centerButton(theme: theme)
                 Spacer(minLength: 0)
-                sendButton(ComposerSendButton.Configuration(isEnabled: true, isEditing: false) {
-                    Task { await viewModel.stopAndSendVoiceRecording() }
-                })
+                Group {
+                    if viewModel.isSendingVoiceMessage {
+                        ProgressView()
+                            .frame(width: theme.metrics.buttonSize, height: theme.metrics.buttonSize)
+                    } else {
+                        sendButton(ComposerSendButton.Configuration(isEnabled: viewModel.isSendingAllowed, isEditing: false) {
+                            Task { await viewModel.stopAndSendVoiceRecording() }
+                        })
+                    }
+                }
                 .composerMorph(.trailing, in: morph)
             }
         }

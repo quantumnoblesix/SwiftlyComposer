@@ -10,6 +10,10 @@ protocol ComposerTextViewHandler: AnyObject {
     func handleReturn() -> Bool
     func insertNewline()
     func handleEscape() -> Bool
+    var sendsWithCommandReturn: Bool { get }
+    func send()
+    var canEditLastMessage: Bool { get }
+    func editLastMessage()
     func handleBackspaceAtParagraphStart() -> Bool
     func paste(from pasteboard: UIPasteboard)
     func copySelection(to pasteboard: UIPasteboard, cut: Bool) -> Bool
@@ -38,7 +42,7 @@ public final class ComposerTextView: UITextView {
             if isFirstResponder { reloadInputViews() }
         }
     }
-    /// Receives pasted images, videos and files. Text is always pasted into the composer.
+    /// Receives pasted and dropped images, videos and files. Text is always pasted into the composer.
     var pasteHandler: (([NSItemProvider]) -> Void)?
     var isPlainTextMode = false
 
@@ -56,6 +60,7 @@ public final class ComposerTextView: UITextView {
         backgroundColor = .clear
         allowsEditingTextAttributes = true
         adjustsFontForContentSizeCategory = true
+        textDropDelegate = self
         addSubview(trailingDecorationView)
         registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) { (view: ComposerTextView, _) in
             view.handler?.traitsDidChange()
@@ -119,7 +124,30 @@ public final class ComposerTextView: UITextView {
         }
         let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(handleEscapeKey))
         builtIn.append(escape)
+        if handler?.sendsWithCommandReturn == true {
+            let send = UIKeyCommand(input: "\r", modifierFlags: .command, action: #selector(handleCommandReturn))
+            send.wantsPriorityOverSystemBehavior = true
+            builtIn.append(send)
+        }
+        if handler?.canEditLastMessage == true {
+            let edit = UIKeyCommand(input: UIKeyCommand.inputUpArrow, modifierFlags: [], action: #selector(handleUpArrow))
+            edit.wantsPriorityOverSystemBehavior = true
+            builtIn.append(edit)
+        }
+        // The app's own shortcuts win over the built-in ones.
+        builtIn.removeAll { command in
+            composerKeyCommands.contains { $0.input == command.input && $0.modifierFlags == command.modifierFlags }
+        }
         return (super.keyCommands ?? []) + builtIn + commands
+    }
+
+    @objc private func handleCommandReturn() {
+        handler?.send()
+    }
+
+    @objc private func handleUpArrow() {
+        guard handler?.canEditLastMessage == true else { return }
+        handler?.editLastMessage()
     }
 
     @objc private func handleShiftReturn() {
@@ -283,11 +311,7 @@ public final class ComposerTextView: UITextView {
     }
 
     static func hasAttachments(_ pasteboard: UIPasteboard) -> Bool {
-        pasteboard.itemProviders.contains { provider in
-            provider.registeredContentTypes.contains { type in
-                [UTType.image, .movie, .audio, .pdf, .fileURL].contains { type.conforms(to: $0) }
-            }
-        }
+        pasteboard.itemProviders.contains(where: \.isComposerAttachment)
     }
 
     // MARK: - Undo
@@ -296,6 +320,26 @@ public final class ComposerTextView: UITextView {
     /// model's history. Plain-text mode uses UIKit's own undo.
     public override var undoManager: UndoManager? {
         isPlainTextMode ? plainUndoManager : richUndoManager
+    }
+}
+
+// MARK: - Drops
+
+/// Files go to the paste handler, or are refused without one; the text view would
+/// otherwise insert images into the text, which a message can't hold.
+extension ComposerTextView: UITextDropDelegate {
+    public func textDroppableView(_ textDroppableView: UIView & UITextDroppable, proposalForDrop drop: any UITextDropRequest) -> UITextDropProposal {
+        let providers = drop.dropSession.items.map(\.itemProvider)
+        guard providers.contains(where: \.isComposerAttachment) else { return drop.suggestedProposal }
+        guard pasteHandler != nil else { return UITextDropProposal(operation: .forbidden) }
+        let proposal = UITextDropProposal(operation: .copy)
+        proposal.dropPerformer = .delegate
+        return proposal
+    }
+
+    public func textDroppableView(_ textDroppableView: UIView & UITextDroppable, willPerformDrop drop: any UITextDropRequest) {
+        let attachments = drop.dropSession.items.map(\.itemProvider).filter(\.isComposerAttachment)
+        if !attachments.isEmpty { pasteHandler?(attachments) }
     }
 }
 

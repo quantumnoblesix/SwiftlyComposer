@@ -29,6 +29,8 @@ struct ContentView: View {
     @State private var showsTypingIndicator = false
     @AppStorage("unifiedBar") private var unifiedBar = false
     @State private var viewOnce = false
+    @State private var allowsMentions = true
+    @State private var savedDraft: Data?
 
     var body: some View {
         NavigationStack {
@@ -44,6 +46,7 @@ struct ContentView: View {
                             .textFormatting,
                         ])
                         .onAttachments(receive)
+                        .expandHandle(.whileFormatting)
                         .attachmentButton(placement: attachmentPlacement.placement)
                         .fieldAccessory(.trailing) {
                             ComposerFieldButton(Image(systemName: "face.smiling"), label: "Stickers") {
@@ -52,6 +55,11 @@ struct ContentView: View {
                         }
                         .trailingAccessory {
                             ComposerCircleButton(Image(systemName: "camera"), label: "Camera") { note("📷 Camera") }
+                        }
+                        .onEditLastMessage {
+                            if let last = messages.last {
+                                composer.startEditing(ComposerEdit(id: last.id.uuidString), html: last.content.html)
+                            }
                         }
                         .suggestionProvider { suggestion in
                             await SampleData.suggestions(for: suggestion)
@@ -103,6 +111,17 @@ struct ContentView: View {
                                 }
                             }
                             Toggle("Typing indicator", isOn: $showsTypingIndicator)
+                            Toggle("Allow mentions", isOn: $allowsMentions)
+                            Button("Save draft and clear") {
+                                savedDraft = try? JSONEncoder().encode(composer.draft)
+                                composer.restore(ComposerDraft(html: nil, markdown: ""))
+                            }
+                            Button("Restore draft") {
+                                if let savedDraft, let draft = try? JSONDecoder().decode(ComposerDraft.self, from: savedDraft) {
+                                    composer.restore(draft)
+                                }
+                            }
+                            .disabled(savedDraft == nil)
                             Button("Load sample") { composer.setContent(markdown: Self.sample) }
                         }
                     }
@@ -114,6 +133,7 @@ struct ContentView: View {
                 .onChange(of: waveformShape) { composer.theme.waveform = .preset(waveformShape) }
                 .onChange(of: returnSends) { composer.returnKeyBehavior = returnSends ? .send : .newline }
                 .onChange(of: hasCharacterLimit) { composer.characterLimit = hasCharacterLimit ? 50 : nil }
+                .onChange(of: allowsMentions) { composer.allowsMentions = allowsMentions }
                 .onChange(of: unifiedBar) { composer.theme.barStyle = unifiedBar ? .unified : .separated }
                 .onChange(of: usesBrandTheme) {
                     composer.theme = usesBrandTheme ? .brand : .standard

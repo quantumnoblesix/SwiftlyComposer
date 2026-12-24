@@ -338,6 +338,13 @@ public struct ComposerStrings {
     /// The microphone's accessibility hint in hold mode.
     public var holdToRecord = "Hold to record and release to send, or tap to record hands-free"
     public var editing = "Editing"
+    /// The banner's title while adding a caption to an attachment.
+    public var addingCaption = "Adding a caption"
+    /// The banner's title while editing an attachment's caption.
+    public var editingCaption = "Editing caption"
+    /// The expand handle's accessibility labels.
+    public var expand = "Expand"
+    public var collapse = "Collapse"
     /// `%@` is the name of the message's sender.
     public var replyingTo = "Replying to %@"
     /// `%@` is the name of the message's sender.
@@ -349,6 +356,9 @@ public struct ComposerStrings {
     public var linkText = "Text"
     public var save = "Save"
     public var microphoneDenied = "Allow microphone access in Settings to record voice messages."
+    public var openSettings = "Open Settings"
+    public var recordingFailed = "The voice message couldn't be recorded. Try again."
+    public var sendingVoiceFailed = "The voice message couldn't be sent. Try again."
     /// `%1$d` is the number of characters, `%2$d` the limit.
     public var characterCount = "%1$d/%2$d"
     public var formatMenu = "Format"

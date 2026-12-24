@@ -23,6 +23,8 @@ public struct ComposerBar: View {
     private let keyCommands: [ComposerKeyCommand]
     private let pasteHandler: (([NSItemProvider]) -> Void)?
     private let onSend: (ComposerMessage) -> Void
+    private var onSendVoiceMessage: ((VoiceMessage, ComposerMode) async throws -> Void)?
+    private var onEditLastMessage: (() -> Void)?
 
     private var attachmentMenu: (() -> AnyView)?
     private var leadingButtonKind: ComposerLeadingButton = .menu
@@ -38,6 +40,7 @@ public struct ComposerBar: View {
     private var customSendButton: ((ComposerSendButton.Configuration) -> AnyView)?
     private var customRecordButton: ((VoiceRecordButtonState) -> AnyView)?
     private var showsFormattingToggle = true
+    private var expandHandleVisibility: ComposerExpandHandleVisibility = .hidden
     private var customWaveform: ((VoiceWaveformContext) -> AnyView)?
     private var voiceRecordingAccessory: (() -> AnyView)?
     private var fieldAccessories: [ComposerAccessoryPlacement.Edge: Accessory] = [:]
@@ -48,6 +51,7 @@ public struct ComposerBar: View {
         let content: () -> AnyView
     }
 
+    @Environment(\.openURL) private var openURL
     @State private var suggestionItems: [ComposerSuggestionItem] = []
     /// Lets the field turn into the recording capsule, "+" into delete and the microphone into send.
     @Namespace private var morph
@@ -58,12 +62,14 @@ public struct ComposerBar: View {
     @State private var photoSelection: [PhotosPickerItem] = []
     @State private var isFileImporterPresented = false
     @State private var isCameraPresented = false
+    @State private var isDropTargeted = false
 
     /// - Parameters:
     ///   - viewModel: The composer's state and commands.
     ///   - placeholder: Shown while the composer is empty; also its accessibility label.
     ///   - keyCommands: Extra hardware-keyboard shortcuts.
-    ///   - pasteHandler: Receives pasted images, videos and files.
+    ///   - pasteHandler: Receives pasted and dropped images, videos and files. Without it
+    ///     they are loaded and passed to ``onAttachments(_:)``.
     ///   - onSend: Receives each message; the composer is emptied after it.
     public init(
         viewModel: ComposerViewModel,
@@ -77,6 +83,36 @@ public struct ComposerBar: View {
         self.keyCommands = keyCommands
         self.pasteHandler = pasteHandler
         self.onSend = onSend
+    }
+
+    // MARK: - Sending
+
+    /// Sends voice messages with an async handler instead of `onSend`. The recording stays
+    /// in the bar with a progress indicator until the handler returns; if it throws, an
+    /// alert says so and the recording can be sent again.
+    ///
+    /// ```swift
+    /// .onSendVoiceMessage { voice, mode in try await room.upload(voice, mode) }
+    /// ```
+    public func onSendVoiceMessage(_ handler: @escaping (VoiceMessage, ComposerMode) async throws -> Void) -> ComposerBar {
+        var bar = self
+        bar.onSendVoiceMessage = handler
+        return bar
+    }
+
+    /// Called for Up Arrow on a hardware keyboard while nothing is typed. Start editing the
+    /// user's last message with ``ComposerViewModel/startEditing(_:html:)``.
+    public func onEditLastMessage(_ handler: @escaping () -> Void) -> ComposerBar {
+        var bar = self
+        bar.onEditLastMessage = handler
+        return bar
+    }
+
+    /// Passes the current handlers on each update, so they never act on outdated values.
+    private func connectHandlers() {
+        viewModel.onSend = onSend
+        if let onSendVoiceMessage { viewModel.onSendVoiceMessage = onSendVoiceMessage }
+        if let onEditLastMessage { viewModel.onEditLastMessage = onEditLastMessage }
     }
 
     // MARK: - Customisation
@@ -104,8 +140,8 @@ public struct ComposerBar: View {
         return bar
     }
 
-    /// Receives photos, videos and files picked with the built-in actions,
-    /// which are shown only once this is set.
+    /// Receives photos, videos and files picked with the built-in actions, which are
+    /// shown only once this is set, and those pasted or dropped on the bar.
     public func onAttachments(_ handler: @escaping ([ComposerAttachment]) -> Void) -> ComposerBar {
         var bar = self
         bar.onAttachments = handler
@@ -255,6 +291,14 @@ public struct ComposerBar: View {
         return bar
     }
 
+    /// Shows a handle at the top of the field to drag it taller, up to the view model's
+    /// `maxExpandedHeight`, or back. Hidden unless set.
+    public func expandHandle(_ visibility: ComposerExpandHandleVisibility) -> ComposerBar {
+        var bar = self
+        bar.expandHandleVisibility = visibility
+        return bar
+    }
+
     /// Shows or hides the "Text formatting" toggle (in the "+" menu, or as its own button).
     public func formattingToggle(_ isShown: Bool) -> ComposerBar {
         var bar = self
@@ -265,6 +309,7 @@ public struct ComposerBar: View {
     // MARK: - Body
 
     public var body: some View {
+        let _ = connectHandlers()
         let theme = viewModel.resolvedTheme
         VStack(spacing: theme.metrics.spacing) {
                 if let suggestion = viewModel.suggestion, let suggestions {
@@ -284,13 +329,21 @@ public struct ComposerBar: View {
                 // The microphone is only offered while the field is empty, so
                 // hands-free recording can take the field's place.
                 if isHandsFree {
-                    VoiceSessionView(
-                        viewModel: viewModel,
-                        customWaveform: customWaveform,
-                        capsuleAccessory: voiceRecordingAccessory,
-                        sendButton: { sendButton(for: $0, theme: theme) },
-                        morph: morph
-                    )
+                    VStack(spacing: theme.metrics.spacing) {
+                        if viewModel.mode != .newMessage {
+                            headerView(theme: theme)
+                                .disabled(viewModel.isSendingVoiceMessage)
+                                .padding(theme.isUnified ? 0 : 6)
+                                .composerSurface(theme.partSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        }
+                        VoiceSessionView(
+                            viewModel: viewModel,
+                            customWaveform: customWaveform,
+                            capsuleAccessory: voiceRecordingAccessory,
+                            sendButton: { sendButton(for: $0, theme: theme) },
+                            morph: morph
+                        )
+                    }
                     .composerContainer(theme, morph: morph)
                     // Leaving, the old content clears quickly while the surface morphs back.
                     .transition(.asymmetric(insertion: .opacity, removal: .opacity.animation(.easeOut(duration: 0.12))))
@@ -341,6 +394,18 @@ public struct ComposerBar: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
         }
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: theme.metrics.fieldCornerRadius, style: .continuous)
+                    .strokeBorder(theme.accentStyle, lineWidth: 2)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onDrop(of: AttachmentLoader.dropTypes, delegate: AttachmentDropDelegate(isTargeted: $isDropTargeted, receive: attachmentReceiver))
+        .onChange(of: showsExpandHandle) {
+            // Without the handle there would be no way back.
+            if !showsExpandHandle { viewModel.isMaximised = false }
+        }
         .padding(theme.metrics.barPadding)
         .background {
             if let background = theme.colors.barBackground {
@@ -355,7 +420,13 @@ public struct ComposerBar: View {
         .animation(.easeOut(duration: 0.2), value: viewModel.voiceState)
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: viewModel.isEmpty)
         .environment(\.composerTheme, theme)
-        .onAppear { viewModel.onSend = onSend }
+        .onDisappear {
+            // Leaving the screen keeps the recording, but doesn't go on listening.
+            if viewModel.voicePlayer.isPlaying { viewModel.voicePlayer.togglePlayback() }
+            if viewModel.voiceState == .recording {
+                Task { await viewModel.pauseVoiceRecording() }
+            }
+        }
         .task(id: viewModel.suggestion) {
             guard let suggestionProvider, let suggestion = viewModel.suggestion else {
                 suggestionItems = []
@@ -391,13 +462,47 @@ public struct ComposerBar: View {
             theme.strings.recordVoice,
             isPresented: Binding(get: { viewModel.voiceError != nil }, set: { if !$0 { viewModel.voiceError = nil } })
         ) {
+            if viewModel.voiceError == .permissionDenied, let settings = URL(string: UIApplication.openSettingsURLString) {
+                Button(theme.strings.openSettings) { openURL(settings) }
+            }
             Button(theme.strings.cancel, role: .cancel) {}
         } message: {
-            Text(viewModel.voiceError == .permissionDenied ? theme.strings.microphoneDenied : "")
+            Text(errorMessage(theme.strings))
         }
     }
 
     // MARK: - Parts
+
+    func errorMessage(_ strings: ComposerStrings) -> String {
+        switch viewModel.voiceError {
+        case .permissionDenied: strings.microphoneDenied
+        case .sendingFailed: strings.sendingVoiceFailed
+        case .failed: strings.recordingFailed
+        case nil: ""
+        }
+    }
+
+    /// Takes pasted and dropped files: the app's own handler, or loading them for ``onAttachments(_:)``.
+    var attachmentReceiver: (([NSItemProvider]) -> Void)? {
+        if let pasteHandler { return pasteHandler }
+        guard let onAttachments else { return nil }
+        return { providers in
+            // Started right away: a drop's data can't be requested later.
+            let loading = AttachmentLoader.startLoading(providers)
+            Task {
+                let attachments = await loading.value
+                if !attachments.isEmpty { onAttachments(attachments) }
+            }
+        }
+    }
+
+    var showsExpandHandle: Bool {
+        switch expandHandleVisibility {
+        case .hidden: false
+        case .whileFormatting: viewModel.isFormattingToolbarVisible && !viewModel.isPlainTextMode
+        case .always: true
+        }
+    }
 
     private var showsToggle: Bool {
         showsFormattingToggle && !viewModel.isPlainTextMode
@@ -519,9 +624,22 @@ public struct ComposerBar: View {
 
     private func field(theme: ComposerTheme, showsAccessories: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: 8) {
+            if showsExpandHandle, !isHoldingToRecord {
+                @Bindable var viewModel = viewModel
+                ComposerExpandHandle(
+                    isExpanded: $viewModel.isMaximised,
+                    drag: $viewModel.expansionDrag,
+                    color: theme.colors.secondaryText.opacity(0.5),
+                    expandLabel: theme.strings.expand,
+                    collapseLabel: theme.strings.collapse
+                )
+                // The touch area reaches into the field's padding.
+                .padding(.top, -fieldPadding(theme).top)
+                .padding(.bottom, -8)
+            }
             headerView(theme: theme)
             if let limit = viewModel.characterLimit {
-                let count = viewModel.isPlainTextMode ? viewModel.plainText.count : viewModel.model.characterCount
+                let count = viewModel.characterCount
                 if Double(count) >= Double(limit) * 0.9 {
                     Text(String(format: theme.strings.characterCount, count, limit))
                         .font(theme.fonts.caption)
@@ -535,7 +653,7 @@ public struct ComposerBar: View {
                     accessoryButton(theme: theme)
                 }
                 if isIdle { fieldAccessory(.leading) }
-                ComposerView(viewModel: viewModel, placeholder: placeholder, keyCommands: keyCommands, pasteHandler: pasteHandler)
+                ComposerView(viewModel: viewModel, placeholder: placeholder, keyCommands: keyCommands, pasteHandler: attachmentReceiver)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                         if showsAccessories { besideButtonsTextWidth = width }
                     }
@@ -572,8 +690,8 @@ public struct ComposerBar: View {
                 switch viewModel.mode {
                 case .reply(let reply):
                     ComposerReplyBanner(reply: reply, theme: theme) { viewModel.cancelMode() }
-                case .edit:
-                    ComposerEditBanner(theme: theme) { viewModel.cancelMode() }
+                case .edit(let edit):
+                    ComposerEditBanner(theme: theme, kind: edit.kind) { viewModel.cancelMode() }
                 case .newMessage:
                     EmptyView()
                 }
@@ -616,14 +734,14 @@ public struct ComposerBar: View {
         }
     }
 
-    private enum TrailingKind: Hashable {
+    enum TrailingKind: Hashable {
         case holdMicrophone, tapMicrophone, send
     }
 
     /// Which button the trailing slot shows; changes animate as a morph.
-    private var trailingKind: TrailingKind {
+    var trailingKind: TrailingKind {
         let isEditing = if case .edit = viewModel.mode { true } else { false }
-        let offersMicrophone = viewModel.hasVoiceRecorder && !viewModel.canSend && !isEditing && !viewModel.isPlainTextMode
+        let offersMicrophone = viewModel.hasVoiceRecorder && !viewModel.hasText && !isEditing && !viewModel.isPlainTextMode
         switch viewModel.voiceState {
         case .idle where offersMicrophone:
             return viewModel.voiceRecordingGesture == .hold ? .holdMicrophone : .tapMicrophone
@@ -690,6 +808,48 @@ public enum ComposerAccessoryPlacement: Hashable, Sendable {
     case leading
     /// A small icon inside the field, before or after the text.
     case insideField(Edge)
+}
+
+/// Takes files dropped anywhere on the bar. Dragged text and links are left to the text view.
+private struct AttachmentDropDelegate: DropDelegate {
+    @Binding var isTargeted: Bool
+    let receive: (([NSItemProvider]) -> Void)?
+
+    private func attachments(in info: DropInfo) -> [NSItemProvider] {
+        info.itemProviders(for: AttachmentLoader.dropTypes).filter(\.isComposerAttachment)
+    }
+
+    func validateDrop(info: DropInfo) -> Bool {
+        receive != nil && !attachments(in: info).isEmpty
+    }
+
+    func dropEntered(info: DropInfo) {
+        isTargeted = true
+    }
+
+    func dropExited(info: DropInfo) {
+        isTargeted = false
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .copy)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        isTargeted = false
+        let attachments = attachments(in: info)
+        guard let receive, !attachments.isEmpty else { return false }
+        receive(attachments)
+        return true
+    }
+}
+
+/// When the handle to drag the field taller shows; see ``ComposerBar/expandHandle(_:)``.
+public enum ComposerExpandHandleVisibility: Hashable, Sendable {
+    case hidden
+    /// Only with the formatting toolbar.
+    case whileFormatting
+    case always
 }
 
 /// When an accessory button shows.

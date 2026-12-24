@@ -28,6 +28,10 @@ struct ChatScreen: View {
 
 The bar empties itself after sending. Set ``ComposerViewModel/returnKeyBehavior`` to `.send`
 to send with Return; Shift-Return then starts a new paragraph on a hardware keyboard.
+⌘Return always sends.
+
+Set ``ComposerViewModel/onContentChange`` to hear about every change, for example to send typing
+notifications.
 
 ## The "+" button and attachments
 
@@ -51,6 +55,9 @@ ComposerBar(viewModel: composer, placeholder: "Message", onSend: send)
 Remove, reorder or rename the built-in actions, add your own, or add any menu content with
 ``ComposerBar/attachmentMenu(_:)``. ``ComposerBar/leadingButton(_:)-(ComposerLeadingButton)`` hides the button
 (`.hidden`), and ``ComposerBar/leadingButton(_:)-(()->Content)`` replaces it with your own view.
+
+Files and photos pasted into the field or dropped on the bar reach the same `onAttachments`
+handler. Pass a `pasteHandler` to the bar to load them yourself.
 
 ## Accessory buttons
 
@@ -102,6 +109,9 @@ composer.mentionRules.append(.urlPrefix("https://chat.example.com/u/", kind: .us
 composer.mentionRules.append(.urlPattern(#"^myapp://room/(.+)$"#, kind: .room))
 ```
 
+If someone may not mention others, set ``ComposerViewModel/allowsMentions`` to `false`: `@` and
+`#` then suggest nothing and the sent mentions stay empty.
+
 For a list of your own, use ``ComposerBar/suggestions(_:)`` and complete with
 ``ComposerViewModel/complete(_:with:)``. ``ComposerBar/topAccessory(_:)`` adds any view above the
 bar, such as a reply preview with media, a link preview or a typing indicator.
@@ -109,6 +119,33 @@ bar, such as a reply preview with media, a link preview or a typing indicator.
 Call ``ComposerViewModel/startReply(_:)`` or ``ComposerViewModel/startEditing(_:html:)`` to show
 the reply or edit banner inside the field; Escape or the banner's close button cancels. Replace
 the banners with ``ComposerBar/header(_:)``.
+
+## Replies, edits and drafts
+
+An edit sets aside what was being written, with its reply, and brings it back once the edit is
+sent or cancelled. Pass a ``ComposerEdit/Kind`` to edit a caption instead of a message, and use
+``ComposerBar/onEditLastMessage(_:)`` to start editing with Up Arrow from an empty field:
+
+```swift
+composer.startEditing(ComposerEdit(id: photo.id, kind: .editCaption), html: photo.captionHTML)
+```
+
+``ComposerViewModel/draft`` is `Codable` and remembers the reply or edit it belongs to. Save it
+when the user leaves, and restore it when they come back:
+
+```swift
+.onDisappear { drafts.save(composer.draft, for: room) }
+.task { if let draft = await drafts.load(for: room) { composer.restore(draft) } }
+```
+
+If your app stores only the ID of the message replied to, restore the draft with a
+``ComposerReply`` whose `isLoading` is `true`, and call ``ComposerViewModel/updateReply(_:)`` once
+you have the message.
+
+## Long messages
+
+``ComposerBar/expandHandle(_:)`` adds a handle at the top of the field to drag it taller, always
+or only while the formatting toolbar shows.
 
 ## Formatting
 
@@ -133,6 +170,17 @@ recording so far, and the middle button continues recording into the same messag
 `.hold`, holding the microphone records and releasing sends; slide left to cancel, or up to the
 lock to continue hands-free. ``ComposerBar/voiceRecordingAccessory(_:)`` adds a view at the end
 of the capsule, such as a "view once" toggle.
+
+A phone call, or leaving the app or the screen, pauses the recording; it never continues by
+itself. While replying, the banner stays above the recording.
+
+To keep the recording on screen until it is uploaded, send it with
+``ComposerBar/onSendVoiceMessage(_:)``. If your handler throws, an alert says so and the recording
+can be sent again:
+
+```swift
+.onSendVoiceMessage { voice, mode in try await room.upload(voice, mode: mode) }
+```
 
 Recorders of your own can pause by implementing ``VoiceMessageRecorder/pause()`` and
 ``VoiceMessageRecorder/resume()``; recorders that can't offer a stop button instead.

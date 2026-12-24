@@ -2,6 +2,7 @@
 import SwiftUI
 import Testing
 import UIKit
+import UniformTypeIdentifiers
 @testable import SwiftlyComposer
 
 @MainActor
@@ -356,6 +357,303 @@ import UIKit
             try? await Task.sleep(for: .milliseconds(30))
         }
         #expect(composer.textView.bottomButtonRow == 0)
+    }
+
+    // MARK: Edits, drafts and captions
+
+    @Test func sendingAnEditBringsBackTheDraftAndItsReply() {
+        let composer = makeComposer()
+        _ = collect(composer)
+        let reply = ComposerReply(id: "$1", senderName: "Alice", preview: "Hello")
+        composer.startReply(reply)
+        composer.textView.insertText("my draft")
+        composer.startEditing(ComposerEdit(id: "$2"), html: "old")
+        composer.textView.insertText("er")
+        composer.send()
+        #expect(composer.model.plainText == "my draft")
+        #expect(composer.mode == .reply(reply))
+        composer.send()
+        #expect(composer.isEmpty)
+        #expect(composer.mode == .newMessage)
+    }
+
+    @Test func draftKeepsItsReply() throws {
+        let composer = makeComposer()
+        let reply = ComposerReply(id: "$1", senderName: "Alice", preview: "Hello", isThreaded: true)
+        composer.startReply(reply)
+        #expect(!composer.draft.isEmpty)
+        composer.textView.insertText("answer")
+        let data = try JSONEncoder().encode(composer.draft)
+
+        let other = makeComposer()
+        other.unfocus()
+        other.restore(try JSONDecoder().decode(ComposerDraft.self, from: data))
+        #expect(other.model.plainText == "answer")
+        #expect(other.mode == .reply(reply))
+        #expect(!other.isFocused)
+    }
+
+    @Test func draftOfAnEditKeepsTheOriginalAndWhatItInterrupted() throws {
+        let composer = makeComposer()
+        composer.textView.insertText("interrupted")
+        composer.startEditing(ComposerEdit(id: "$2", kind: .editCaption), html: "old")
+        let unchanged = composer.draft
+        composer.textView.insertText("er")
+        let data = try JSONEncoder().encode(composer.draft)
+
+        let other = makeComposer()
+        other.restore(unchanged)
+        #expect(!other.canSend)
+        other.restore(try JSONDecoder().decode(ComposerDraft.self, from: data))
+        #expect(other.mode == .edit(ComposerEdit(id: "$2", kind: .editCaption)))
+        #expect(other.canSend)
+        other.cancelMode()
+        #expect(other.model.plainText == "interrupted")
+        #expect(other.mode == .newMessage)
+    }
+
+    @Test func draftsFromEarlierVersionsStillLoad() throws {
+        let draft = try JSONDecoder().decode(ComposerDraft.self, from: Data(#"{"html":"<p>a</p>","markdown":"a"}"#.utf8))
+        #expect(draft == ComposerDraft(html: "<p>a</p>", markdown: "a"))
+        #expect(draft.mode == .newMessage)
+    }
+
+    @Test func loadedReplyFillsInOnlyItsOwnBanner() {
+        let composer = makeComposer()
+        composer.startReply(ComposerReply(id: "$1", senderName: "", preview: "", isLoading: true))
+        composer.updateReply(ComposerReply(id: "$other", senderName: "Bob", preview: "No"))
+        guard case .reply(let loading) = composer.mode else { Issue.record("not a reply"); return }
+        #expect(loading.isLoading)
+        let loaded = ComposerReply(id: "$1", senderName: "Alice", preview: "Hello")
+        composer.updateReply(loaded)
+        #expect(composer.mode == .reply(loaded))
+    }
+
+    // MARK: Handlers
+
+    @Test func barUsesItsLatestSendHandler() {
+        let composer = ComposerViewModel()
+        var rooms: [String] = []
+        func bar(room: String) -> ComposerBar { ComposerBar(viewModel: composer) { _ in rooms.append(room) } }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 300))
+        let host = UIHostingController(rootView: bar(room: "first"))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+        host.rootView = bar(room: "second")
+        window.layoutIfNeeded()
+        composer.textView.insertText("hi")
+        composer.send()
+        #expect(rooms == ["second"])
+    }
+
+    @Test func contentChangesAreReported() {
+        let composer = makeComposer()
+        var changes = 0
+        composer.onContentChange = { changes += 1 }
+        composer.textView.insertText("a")
+        #expect(changes == 1)
+        composer.textView.selectedRange = NSRange(location: 0, length: 1)
+        #expect(changes == 1)
+        composer.isPlainTextMode = true
+        changes = 0
+        composer.textView.insertText("b")
+        #expect(changes == 1)
+    }
+
+    private func hasCommand(_ input: String, _ flags: UIKeyModifierFlags = [], in composer: ComposerViewModel) -> Bool {
+        composer.textView.keyCommands?.contains { $0.input == input && $0.modifierFlags == flags } == true
+    }
+
+    @Test func upArrowEditsTheLastMessageOnlyWhenEmpty() {
+        let composer = makeComposer()
+        #expect(!hasCommand(UIKeyCommand.inputUpArrow, in: composer))
+        composer.onEditLastMessage = { composer.startEditing(ComposerEdit(id: "$9"), html: "last") }
+        #expect(hasCommand(UIKeyCommand.inputUpArrow, in: composer))
+        composer.textView.insertText("x")
+        #expect(!hasCommand(UIKeyCommand.inputUpArrow, in: composer))
+        composer.clear()
+        composer.sync.editLastMessage()
+        #expect(composer.model.plainText == "last")
+        #expect(!hasCommand(UIKeyCommand.inputUpArrow, in: composer))
+    }
+
+    @Test func commandReturnSendsUnlessTheAppUsesIt() {
+        let composer = makeComposer()
+        #expect(!hasCommand("\r", .command, in: composer))
+        let sent = collect(composer)
+        #expect(hasCommand("\r", .command, in: composer))
+        composer.textView.insertText("hi")
+        composer.sync.send()
+        #expect(sent().count == 1)
+        composer.textView.composerKeyCommands = [ComposerKeyCommand(input: "\r", modifierFlags: .command) {}]
+        #expect(composer.textView.keyCommands?.filter { $0.input == "\r" && $0.modifierFlags == .command }.count == 1)
+    }
+
+    // MARK: Mentions switch
+
+    @Test func mentionsCanBeTurnedOff() {
+        let composer = makeComposer()
+        composer.textView.insertText("@al")
+        #expect(composer.suggestion?.key == .at)
+        composer.allowsMentions = false
+        #expect(composer.suggestion == nil)
+        composer.insertAtRoomMention()
+        #expect(composer.model.plainText == "@al")
+        composer.setContent(html: #"<a href="https://matrix.to/#/@bob:x.org">Bob</a>"#)
+        #expect(composer.mentionsState == MentionsState())
+        composer.setContent(markdown: "")
+        composer.textView.insertText(":smi")
+        #expect(composer.suggestion?.key == .colon)
+        composer.allowsMentions = true
+        composer.setContent(html: #"<a href="https://matrix.to/#/@bob:x.org">Bob</a>"#)
+        #expect(composer.mentionsState.userIDs == ["@bob:x.org"])
+    }
+
+    // MARK: Character limit
+
+    @Test func typingPastTheLimitDoesNotShow() {
+        let composer = makeComposer()
+        composer.characterLimit = 3
+        for character in "abcdef" { composer.textView.insertText(String(character)) }
+        #expect(composer.model.plainText == "abc")
+        expectInSync(composer)
+        #expect(composer.canSend)
+    }
+
+    @Test func markdownModeKeepsToTheLimit() {
+        let composer = makeComposer()
+        composer.characterLimit = 5
+        composer.isPlainTextMode = true
+        composer.textView.insertText("abcd")
+        composer.textView.selectedRange = NSRange(location: 1, length: 0)
+        composer.textView.insertText("XYZ")
+        #expect(composer.textView.text == "aXbcd")
+        #expect(composer.plainText == "aXbcd")
+        #expect(composer.textView.selectedRange == NSRange(location: 2, length: 0))
+        composer.textView.deleteBackward()
+        #expect(composer.plainText == "abcd")
+    }
+
+    @Test func tooLongAnEditCannotBeSent() {
+        let composer = makeComposer()
+        let sent = collect(composer)
+        composer.voiceRecorder = FakeRecorder()
+        composer.characterLimit = 5
+        composer.setContent(markdown: "too long")
+        #expect(composer.isOverCharacterLimit)
+        #expect(!composer.canSend)
+        composer.send()
+        #expect(sent().isEmpty)
+        #expect(composer.model.plainText == "too long")
+        #expect(ComposerBar(viewModel: composer) { _ in }.trailingKind == .send)
+    }
+
+    @Test func microphoneNeverReplacesTypedText() {
+        let composer = makeComposer()
+        composer.voiceRecorder = FakeRecorder()
+        composer.isSendingAllowed = false
+        let bar = ComposerBar(viewModel: composer) { _ in }
+        #expect(bar.trailingKind == .holdMicrophone)
+        composer.textView.insertText("hi")
+        #expect(bar.trailingKind == .send)
+    }
+
+    // MARK: Voice messages
+
+    @Test func failedVoiceMessageCanBeSentAgain() async throws {
+        struct Offline: Error {}
+        let composer = makeComposer()
+        composer.voiceRecorder = FakeRecorder()
+        let reply = ComposerReply(id: "$1", senderName: "Alice", preview: "Hi")
+        composer.startReply(reply)
+        var modes: [ComposerMode] = []
+        composer.onSendVoiceMessage = { _, mode in
+            modes.append(mode)
+            if modes.count == 1 { throw Offline() }
+        }
+        func settle() async throws {
+            for _ in 0..<80 where composer.isSendingVoiceMessage { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        await composer.startVoiceRecording()
+        await composer.stopAndSendVoiceRecording()
+        #expect(composer.isSendingVoiceMessage)
+        composer.cancelMode()
+        #expect(composer.mode == .reply(reply))
+        try await settle()
+        #expect(composer.voiceError == .sendingFailed)
+        guard case .preview = composer.voiceState else { Issue.record("the recording is gone"); return }
+        composer.send()
+        try await settle()
+        #expect(composer.voiceState == .idle)
+        #expect(composer.mode == .newMessage)
+        #expect(modes == [.reply(reply), .reply(reply)])
+    }
+
+    @Test func replyingWhileRecordingKeepsTheRecording() async {
+        let composer = makeComposer()
+        composer.voiceRecorder = FakeRecorder()
+        await composer.startVoiceRecording()
+        composer.startReply(ComposerReply(id: "$1", senderName: "Alice", preview: "Hi"))
+        #expect(composer.voiceState == .recording)
+        composer.startEditing(ComposerEdit(id: "$2"), html: "old")
+        #expect(composer.voiceState == .idle)
+    }
+
+    @Test func everyVoiceErrorHasAMessage() {
+        let composer = ComposerViewModel()
+        let bar = ComposerBar(viewModel: composer) { _ in }
+        for error in [VoiceRecordingError.permissionDenied, .failed("x"), .sendingFailed] {
+            composer.voiceError = error
+            #expect(!bar.errorMessage(ComposerStrings()).isEmpty)
+        }
+    }
+
+    // MARK: Dropped files and the expand handle
+
+    @Test func pastedFilesReachTheAttachmentHandler() async throws {
+        let composer = ComposerViewModel()
+        let bar = ComposerBar(viewModel: composer) { _ in }
+        #expect(bar.attachmentReceiver == nil)
+        var received: [ComposerAttachment] = []
+        let png = try #require(UIImage(systemName: "star")?.pngData())
+        let provider = NSItemProvider(item: png as NSData, typeIdentifier: UTType.png.identifier)
+        let receive = try #require(bar.onAttachments { received = $0 }.attachmentReceiver)
+        receive([provider])
+        for _ in 0..<100 where received.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(received.map(\.kind) == [.image])
+
+        var providers = 0
+        let own = ComposerBar(viewModel: composer, pasteHandler: { providers = $0.count }) { _ in }.onAttachments { _ in }
+        own.attachmentReceiver?([provider])
+        #expect(providers == 1)
+    }
+
+    @Test func expandHandleFollowsItsVisibility() {
+        let composer = makeComposer()
+        let bar = ComposerBar(viewModel: composer) { _ in }
+        #expect(!bar.showsExpandHandle)
+        #expect(bar.expandHandle(.always).showsExpandHandle)
+        #expect(!bar.expandHandle(.whileFormatting).showsExpandHandle)
+        composer.isFormattingToolbarVisible = true
+        #expect(bar.expandHandle(.whileFormatting).showsExpandHandle)
+    }
+
+    @Test func draggingTheHandleResizesTheField() {
+        let composer = makeComposer()
+        composer.maxExpandedHeight = 300
+        let compressed = composer.height(forWidth: 320)
+        composer.expansionDrag = -100
+        #expect(composer.height(forWidth: 320) == compressed + 100)
+        composer.expansionDrag = -1000
+        #expect(composer.height(forWidth: 320) == 300)
+        composer.expansionDrag = 50
+        #expect(composer.height(forWidth: 320) == compressed)
+        composer.isMaximised = true
+        #expect(composer.height(forWidth: 320) == 250)
+        composer.expansionDrag = 0
+        #expect(composer.height(forWidth: 320) == 300)
     }
 
     // MARK: Mention rules

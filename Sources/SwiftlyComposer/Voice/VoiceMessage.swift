@@ -66,6 +66,8 @@ extension VoiceMessageRecorder {
 public enum VoiceRecordingError: Error, Equatable {
     case permissionDenied
     case failed(String)
+    /// ``ComposerBar/onSendVoiceMessage(_:)`` threw; the recording is kept to try again.
+    case sendingFailed
 }
 
 /// How the microphone button records.

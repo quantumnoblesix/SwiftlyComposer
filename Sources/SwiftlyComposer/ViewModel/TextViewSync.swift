@@ -17,6 +17,8 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
     private var isApplying = false
     private var pendingEdit: (range: NSRange, text: String)?
     private let attachmentCache = MentionAttachmentCache()
+    /// The Markdown before the input being composed, to keep it within the character limit.
+    private var committedPlainText = ""
 
     init(viewModel: ComposerViewModel) {
         self.viewModel = viewModel
@@ -130,7 +132,7 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
         let model = viewModel.model
         viewModel.actionStates = update.actionStates
         viewModel.linkAction = update.linkAction
-        viewModel.suggestion = update.suggestion
+        viewModel.suggestion = viewModel.offered(update.suggestion)
         viewModel.isEmpty = model.document.paragraphs == [Paragraph()]
         refreshTypingAttributes()
 
@@ -140,6 +142,7 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
             if textView.isFirstResponder { textView.reloadInputViews() }
         }
         updateContentHeight()
+        if case .replaceAll = update.textUpdate { viewModel.onContentChange?() }
     }
 
     private func refreshTypingAttributes() {
@@ -193,9 +196,7 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
     func textViewDidChange(_ textView: UITextView) {
         guard !isApplying else { return }
         if viewModel.isPlainTextMode {
-            viewModel.plainText = textView.text
-            viewModel.isEmpty = textView.text.isEmpty
-            updateContentHeight()
+            plainTextDidChange()
             return
         }
         // Wait for IME composition and dictation to finish before updating the model.
@@ -208,6 +209,10 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
 
     /// Called when marked text is committed or dictation finishes.
     func inputDidCommit() {
+        if viewModel.isPlainTextMode, !isApplying, textView.markedTextRange == nil, textView.text != committedPlainText {
+            plainTextDidChange()
+            return
+        }
         guard !isApplying, !viewModel.isPlainTextMode, textView.markedTextRange == nil, !textView.isAwaitingDictation,
               textView.textStorage.string != viewModel.model.document.renderedText
         else { return }
@@ -260,6 +265,11 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
         }
 
         render(viewModel.model.replaceText(in: range, with: replacement))
+        if textView.textStorage.string != viewModel.model.document.renderedText {
+            // The model refused some of the input, e.g. past the character limit.
+            show(viewModel.model.document, selection: viewModel.model.selection)
+            refreshTypingAttributes()
+        }
 
         // Keep the caret where UIKit put it (e.g. after autocorrection) when the texts agree.
         let viewSelection = TextRange(textView.selectedRange)
@@ -321,6 +331,32 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
         }
     }
 
+    private func plainTextDidChange() {
+        if textView.markedTextRange == nil {
+            limitPlainText()
+            committedPlainText = textView.text
+        }
+        let isChanged = viewModel.plainText != textView.text
+        viewModel.plainText = textView.text
+        viewModel.isEmpty = textView.text.isEmpty
+        updateContentHeight()
+        if isChanged { viewModel.onContentChange?() }
+    }
+
+    /// Cuts what was just typed or pasted to the room left. Deleting is always allowed.
+    private func limitPlainText() {
+        let old = committedPlainText
+        let new: String = textView.text
+        guard let limit = viewModel.characterLimit, new.count > limit, new.count > old.count else { return }
+        let (range, inserted) = Self.difference(from: old, to: new)
+        let kept = (old as NSString).replacingCharacters(in: NSRange(range), with: "")
+        let fitting = String(inserted.prefix(max(0, limit - kept.count)))
+        setPlainText((old as NSString).replacingCharacters(in: NSRange(range), with: fitting))
+        isApplying = true
+        textView.selectedRange = NSRange(location: range.start + fitting.utf16.count, length: 0)
+        isApplying = false
+    }
+
     func setPlainText(_ text: String) {
         isApplying = true
         defer { isApplying = false }
@@ -328,8 +364,11 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
         textView.attributedText = NSAttributedString(string: text, attributes: attributes)
         textView.typingAttributes = attributes
         textView.trailingDecoration = nil
+        committedPlainText = text
+        let isChanged = viewModel.plainText != text
         viewModel.plainText = text
         viewModel.isEmpty = text.isEmpty
+        defer { if isChanged { viewModel.onContentChange?() } }
         updateContentHeight()
     }
 
@@ -357,6 +396,31 @@ final class TextViewSync: NSObject, UITextViewDelegate, ComposerTextViewHandler 
         guard viewModel.mode != .newMessage else { return false }
         viewModel.cancelMode()
         return true
+    }
+
+    /// ⌘Return sends once something receives messages.
+    var sendsWithCommandReturn: Bool { viewModel.onSend != nil }
+
+    func send() {
+        viewModel.send()
+    }
+
+    /// Up Arrow edits the last message only from an empty new message; otherwise it moves the cursor.
+    var canEditLastMessage: Bool {
+        viewModel.onEditLastMessage != nil && viewModel.mode == .newMessage && viewModel.voiceState == .idle && textView.text.isEmpty
+    }
+
+    func editLastMessage() {
+        viewModel.onEditLastMessage?()
+    }
+
+    /// Has the keyboard apply its pending correction, as moving the cursor does, before the
+    /// field changes size: iOS would leave its highlight where the text was. Text being
+    /// composed is left alone.
+    func finishAutocorrection() {
+        guard textView.isFirstResponder, textView.markedTextRange == nil else { return }
+        textView.inputDelegate?.selectionWillChange(textView)
+        textView.inputDelegate?.selectionDidChange(textView)
     }
 
     /// Commits marked text and brings the model up to date before reading it.

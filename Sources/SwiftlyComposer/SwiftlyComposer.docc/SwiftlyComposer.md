@@ -54,6 +54,7 @@ var body: some View {
 - ``ComposerFieldButton``
 - ``ComposerCircleButton``
 - ``ComposerLeadingButton``
+- ``ComposerExpandHandleVisibility``
 - ``ComposerAttachmentAction``
 - ``ComposerAttachment``
 

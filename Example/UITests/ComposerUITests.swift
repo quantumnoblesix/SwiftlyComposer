@@ -116,6 +116,31 @@ final class ComposerUITests: XCTestCase {
     }
 
     @MainActor
+    private func choose(_ option: String) {
+        app.buttons["Options"].tap()
+        let button = app.buttons[option]
+        if !button.waitForExistence(timeout: 2) || !button.isHittable { app.swipeUp() }
+        button.tap()
+    }
+
+    @MainActor
+    func testDraftKeepsItsReply() {
+        composer.tap()
+        composer.typeText("first")
+        send()
+        app.staticTexts.matching(identifier: "message.markdown").firstMatch.press(forDuration: 1)
+        app.buttons["Reply"].tap()
+        composer.typeText("later")
+        choose("Save draft and clear")
+        XCTAssertTrue(app.staticTexts["Replying to Me"].waitForNonExistence(timeout: 2))
+        choose("Restore draft")
+        XCTAssertTrue(app.staticTexts["Replying to Me"].waitForExistence(timeout: 2))
+        send()
+        XCTAssertTrue(app.staticTexts["reply to Me"].waitForExistence(timeout: 2))
+        XCTAssertEqual(lastMessage("message.markdown"), "later")
+    }
+
+    @MainActor
     func testHandsFreeRecordingPausesResumesAndSends() {
         app.buttons["Record voice message"].tap()
         let pause = app.buttons["Pause recording"]

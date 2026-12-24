@@ -24,8 +24,8 @@ public struct ComposerView: View {
     ///   - viewModel: The composer's state and commands.
     ///   - placeholder: Shown while the composer is empty; also its accessibility label.
     ///   - keyCommands: Hardware-keyboard shortcuts, e.g. `.enter { send() }`.
-    ///   - pasteHandler: Receives pasted images, videos and files. Without it,
-    ///     only text can be pasted.
+    ///   - pasteHandler: Receives pasted and dropped images, videos and files.
+    ///     Without it, only text can be pasted or dropped.
     public init(
         viewModel: ComposerViewModel,
         placeholder: String = "",
@@ -46,7 +46,8 @@ public struct ComposerView: View {
             pasteHandler: pasteHandler,
             contentHeight: viewModel.contentHeight,
             layoutRevision: viewModel.layoutRevision,
-            isMaximised: viewModel.isMaximised
+            isMaximised: viewModel.isMaximised,
+            expansionDrag: viewModel.expansionDrag
         )
         .overlay(alignment: .topLeading) {
             if viewModel.isEmpty {
@@ -73,6 +74,7 @@ private struct ComposerTextViewRepresentable: UIViewRepresentable {
     let contentHeight: CGFloat
     let layoutRevision: Int
     let isMaximised: Bool
+    let expansionDrag: CGFloat
 
     func makeUIView(context: Context) -> ComposerTextView {
         viewModel.textView

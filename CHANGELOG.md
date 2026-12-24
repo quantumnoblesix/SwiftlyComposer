@@ -3,6 +3,36 @@
 All notable changes to this project are documented here. The project follows
 [Semantic Versioning](https://semver.org); while the version is 0.x, minor versions may change the API.
 
+## Unreleased
+
+### Replies, edits and drafts
+- `ComposerDraft` remembers the reply or edit it belongs to, and what an edit set aside. Drafts saved by earlier versions still load.
+- Sending an edit brings back the draft from before it, with its reply; it used to be lost.
+- `ComposerEdit.Kind`: edit a message, add a caption or edit a caption.
+- `ComposerReply.isLoading` and `updateReply(_:)`, for a reply whose message is still being fetched.
+- `onEditLastMessage(_:)`: Up Arrow in an empty field on a hardware keyboard.
+
+### Composer bar
+- Files and photos can be dropped on the bar. Dropped and pasted ones reach `onAttachments(_:)` unless the app passes a `pasteHandler`.
+- `expandHandle(_:)`: a handle to drag the field taller, hidden, always shown, or shown while formatting.
+- `onSendVoiceMessage(_:)`: an async handler that keeps the recording on screen until it is sent, and to try again if it fails.
+- The reply banner stays visible while recording hands-free, and replying to another message keeps the recording.
+- `allowsMentions` turns mentions off; `onContentChange` reports every change; ⌘Return sends.
+- `characterCount` and `isOverCharacterLimit` on `ComposerViewModel`.
+
+### Engine
+- Code blocks keep their language, from ```` ```swift ````, HTML and Markdown. `BlockContainer.codeBlock` is now `codeBlock(language:)` (source-breaking for code that uses it).
+
+### Fixes
+- The character limit applies to rich paste, Return, link text and Markdown mode, and typed characters past it no longer stay visible. Content over the limit can't be sent.
+- Recording pauses when a call comes in, the app goes to the background or the bar leaves the screen.
+- Other apps' audio resumes after listening to a recording, and Bluetooth microphones can be used.
+- Every recording error has a message, and a denied microphone offers a button to Settings.
+- The bar always calls the latest `onSend`; it kept the first one it was given.
+- The microphone no longer replaces the send button next to typed text when sending isn't allowed.
+- Empty first and last lines of a code block survive HTML, and Return over a selection from code into formatted text leaves plain code.
+- Images without a mention can't leave invisible characters in the message.
+
 ## 0.2.0 — 2026-12-22
 
 ### Composer bar

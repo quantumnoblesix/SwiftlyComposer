@@ -33,7 +33,9 @@ public final class ComposerViewModel {
     }
 
     /// Grows the composer to ``maxExpandedHeight``.
-    public var isMaximised = false
+    public var isMaximised = false {
+        didSet { if isMaximised != oldValue { sync.finishAutocorrection() } }
+    }
 
     public var minHeight: CGFloat
     public var maxCompressedHeight: CGFloat
@@ -93,8 +95,25 @@ public final class ComposerViewModel {
         get { model.customSuggestionPatterns }
         set {
             model.customSuggestionPatterns = newValue
-            suggestion = isPlainTextMode ? nil : model.suggestionPattern
+            suggestion = offered(model.suggestionPattern)
         }
+    }
+
+    /// Whether users and rooms can be mentioned. When `false`, typing `@` or `#` suggests
+    /// nothing, mentions can't be inserted and ``mentionsState`` stays empty, so nobody is
+    /// notified. Commands, emoji and custom suggestions still work.
+    public var allowsMentions = true {
+        didSet {
+            guard allowsMentions != oldValue else { return }
+            suggestion = offered(model.suggestionPattern)
+        }
+    }
+
+    /// The suggestion to show for what is typed, if the app allows it.
+    func offered(_ suggestion: SuggestionPattern?) -> SuggestionPattern? {
+        guard !isPlainTextMode, let suggestion else { return nil }
+        if !allowsMentions, suggestion.key == .at || suggestion.key == .hash { return nil }
+        return suggestion
     }
 
     // MARK: Composer bar state
@@ -116,6 +135,13 @@ public final class ComposerViewModel {
         get { model.characterLimit }
         set { model.characterLimit = newValue }
     }
+
+    /// The number of characters written, as counted against ``characterLimit``.
+    public var characterCount: Int { isPlainTextMode ? plainText.count : model.characterCount }
+
+    /// Whether there are more characters than ``characterLimit`` allows, e.g. in a long
+    /// message loaded to edit it. It can't be sent until it is shorter.
+    public var isOverCharacterLimit: Bool { characterLimit.map { characterCount > $0 } ?? false }
 
     /// Set to `false` while the app can't send (for example, the room is read-only).
     public var isSendingAllowed = true
@@ -165,6 +191,21 @@ public final class ComposerViewModel {
     /// Receives messages from ``send()``; ``ComposerBar`` sets it from its `onSend`.
     @ObservationIgnored public var onSend: ((ComposerMessage) -> Void)?
 
+    /// Sends voice messages instead of ``onSend``, keeping the recording on screen until
+    /// it returns; if it throws, the recording can be sent again.
+    /// ``ComposerBar/onSendVoiceMessage(_:)`` sets it.
+    @ObservationIgnored public var onSendVoiceMessage: ((VoiceMessage, ComposerMode) async throws -> Void)?
+    /// Whether ``onSendVoiceMessage`` is running.
+    public internal(set) var isSendingVoiceMessage = false
+
+    /// Called after every change of the content, e.g. to send typing notifications.
+    /// Read ``isEmpty``, ``content`` or ``draft`` from it.
+    @ObservationIgnored public var onContentChange: (() -> Void)?
+
+    /// Called for Up Arrow on a hardware keyboard while nothing is typed; start editing
+    /// the user's last message from it. ``ComposerBar/onEditLastMessage(_:)`` sets it.
+    @ObservationIgnored public var onEditLastMessage: (() -> Void)?
+
     /// The content before editing started, restored by ``cancelMode()``.
     @ObservationIgnored private var draftBeforeEditing: ComposerDraft?
     /// The Markdown of the message being edited, to tell whether it changed.
@@ -177,6 +218,10 @@ public final class ComposerViewModel {
 
     /// The measured height of the content, which drives the view's size.
     var contentHeight: CGFloat = 0
+    /// How far the expand handle is dragged, negative upwards; 0 when it isn't.
+    var expansionDrag: CGFloat = 0 {
+        didSet { if oldValue == 0, expansionDrag != 0 { sync.finishAutocorrection() } }
+    }
     /// Bumped when the text's layout changes without its height changing in
     /// ``contentHeight``'s terms (the room for the button row), so the view measures again.
     var layoutRevision = 0
@@ -213,9 +258,10 @@ public final class ComposerViewModel {
         return model.content
     }
 
-    /// Who the content mentions, for `m.mentions`.
+    /// Who the content mentions, for `m.mentions`. Empty while ``allowsMentions`` is `false`.
     public var mentionsState: MentionsState {
-        isPlainTextMode
+        guard allowsMentions else { return MentionsState() }
+        return isPlainTextMode
             ? Document(markdown: plainText, mentionDetector: model.mentionDetector).mentionsState(using: model.mentionDetector)
             : model.mentionsState
     }
@@ -259,10 +305,12 @@ public final class ComposerViewModel {
     // MARK: - Mentions and suggestions
 
     public func insertMention(_ mention: Mention, replacing suggestion: SuggestionPattern? = nil) {
+        guard allowsMentions else { return }
         sync.perform { $0.insertMention(mention, replacing: suggestion) }
     }
 
     public func insertAtRoomMention(replacing suggestion: SuggestionPattern? = nil) {
+        guard allowsMentions else { return }
         sync.perform { $0.insertAtRoomMention(replacing: suggestion) }
     }
 
@@ -288,14 +336,27 @@ public final class ComposerViewModel {
     // MARK: - Reply, edit and send
 
     /// Replies to a message; the bar shows a banner until sending or ``cancelMode()``.
+    /// A voice message being recorded is kept, and becomes the reply.
     public func startReply(_ reply: ComposerReply) {
+        guard !isSendingVoiceMessage else { return }
         if case .edit = mode { cancelMode() }
         mode = .reply(reply)
-        focus()
+        if voiceState == .idle { focus() }
     }
 
-    /// Edits a message: saves the current draft and loads `html` into the composer.
+    /// Fills in the message being replied to once it is loaded. Does nothing if the
+    /// composer no longer replies to the message with that `id`.
+    public func updateReply(_ reply: ComposerReply) {
+        guard case .reply(let current) = mode, current.id == reply.id else { return }
+        mode = .reply(reply)
+    }
+
+    /// Edits a message or caption: sets the current draft aside, with its reply, and loads
+    /// `html` into the composer. Sending or cancelling brings the draft back. A voice
+    /// message being recorded is deleted.
     public func startEditing(_ edit: ComposerEdit, html: String) {
+        guard !isSendingVoiceMessage else { return }
+        if voiceState != .idle { deleteVoiceRecording() }
         if case .edit = mode {} else { draftBeforeEditing = draft }
         mode = .edit(edit)
         setContent(html: html)
@@ -305,35 +366,42 @@ public final class ComposerViewModel {
 
     /// Leaves reply or edit mode. Leaving an edit restores the draft from before it.
     public func cancelMode() {
-        if case .edit = mode, let saved = draftBeforeEditing {
-            restore(saved)
+        guard !isSendingVoiceMessage else { return }
+        if case .edit = mode {
+            finishEditing()
+        } else {
+            mode = .newMessage
         }
-        draftBeforeEditing = nil
-        originalEditMarkdown = nil
-        mode = .newMessage
     }
 
-    /// Whether ``send()`` would send: there is text, sending is allowed and an
-    /// edit has changed something.
+    /// Leaves an edit and brings back what was being written before it.
+    private func finishEditing() {
+        restore(draftBeforeEditing ?? ComposerDraft(html: nil, markdown: ""))
+    }
+
+    /// Whether there is anything but whitespace.
+    var hasText: Bool {
+        (isPlainTextMode ? plainText : model.plainText).contains { !$0.isWhitespace }
+    }
+
+    /// Whether ``send()`` would send: there is text within ``characterLimit``, sending is
+    /// allowed and an edit has changed something.
     public var canSend: Bool {
-        guard isSendingAllowed else { return false }
-        let text = isPlainTextMode ? plainText : model.plainText
-        guard text.contains(where: { !$0.isWhitespace }) else { return false }
+        guard isSendingAllowed, !isOverCharacterLimit else { return false }
+        guard hasText else { return false }
         if case .edit = mode, let originalEditMarkdown {
             return (isPlainTextMode ? plainText : model.markdown) != originalEditMarkdown
         }
         return true
     }
 
-    /// Passes the content to ``onSend`` and empties the composer. An unchanged
-    /// edit just leaves edit mode. During a voice recording, finishes and sends it.
+    /// Passes the content to ``onSend`` and empties the composer, or brings back the draft
+    /// from before an edit. An unchanged edit just leaves edit mode. During a voice
+    /// recording, finishes and sends it.
     public func send() {
         switch voiceState {
         case .preview(let voiceMessage):
-            voicePlayer.stop()
-            onSend?(.voice(voiceMessage, mode: mode))
-            voiceState = .idle
-            mode = .newMessage
+            sendVoiceMessage(voiceMessage)
             return
         case .recording, .paused:
             Task { await stopAndSendVoiceRecording() }
@@ -341,30 +409,74 @@ public final class ComposerViewModel {
         case .idle:
             break
         }
-        if case .edit = mode, !canSend, isSendingAllowed {
+        if case .edit = mode, !canSend, isSendingAllowed, !isOverCharacterLimit {
             cancelMode()
             return
         }
         guard canSend else { return }
         sync.commitInput()
         onSend?(.text(content, mentions: mentionsState, mode: mode))
-        clear()
-        draftBeforeEditing = nil
-        originalEditMarkdown = nil
-        mode = .newMessage
+        if case .edit = mode {
+            finishEditing()
+        } else {
+            clear()
+            mode = .newMessage
+        }
+    }
+
+    private func sendVoiceMessage(_ voiceMessage: VoiceMessage) {
+        guard isSendingAllowed, !isSendingVoiceMessage else { return }
+        voicePlayer.stop()
+        guard let onSendVoiceMessage else {
+            onSend?(.voice(voiceMessage, mode: mode))
+            voiceState = .idle
+            mode = .newMessage
+            return
+        }
+        isSendingVoiceMessage = true
+        let mode = mode
+        Task {
+            do {
+                try await onSendVoiceMessage(voiceMessage, mode)
+                voiceState = .idle
+                self.mode = .newMessage
+            } catch {
+                voicePlayer.load(voiceMessage.fileURL)
+                voiceError = .sendingFailed
+            }
+            isSendingVoiceMessage = false
+        }
     }
 
     // MARK: - Drafts
 
-    /// The content as a draft to save, e.g. when leaving the screen.
+    /// The content as a draft to save, e.g. when leaving the screen, with the reply or edit
+    /// in progress and what an edit set aside.
     public var draft: ComposerDraft {
-        isPlainTextMode
-            ? ComposerDraft(html: nil, markdown: plainText)
-            : ComposerDraft(html: model.document.isEmpty && model.document.paragraphs.count == 1 ? nil : model.html, markdown: model.markdown)
+        var draft = isPlainTextMode
+            ? ComposerDraft(html: nil, markdown: plainText, mode: mode)
+            : ComposerDraft(html: model.document.isEmpty && model.document.paragraphs.count == 1 ? nil : model.html, markdown: model.markdown, mode: mode)
+        if case .edit = mode {
+            draft.originalMarkdown = originalEditMarkdown
+            draft.setAside = draftBeforeEditing.map { saved in
+                let reply: ComposerReply? = if case .reply(let reply) = saved.mode { reply } else { nil }
+                return ComposerDraft.SetAside(html: saved.html, markdown: saved.markdown, reply: reply)
+            }
+        }
+        return draft
     }
 
-    /// Loads a saved draft.
+    /// Loads a saved draft, returning to its reply or edit. The keyboard isn't opened.
     public func restore(_ draft: ComposerDraft) {
+        mode = draft.mode
+        originalEditMarkdown = nil
+        draftBeforeEditing = nil
+        if case .edit = draft.mode {
+            originalEditMarkdown = draft.originalMarkdown
+            draftBeforeEditing = draft.setAside.map { saved in
+                ComposerDraft(html: saved.html, markdown: saved.markdown, mode: saved.reply.map(ComposerMode.reply) ?? .newMessage)
+            }
+        }
         if let html = draft.html {
             setContent(html: html)
         } else {
@@ -384,8 +496,6 @@ public final class ComposerViewModel {
 
     // MARK: - Size
 
-    /// The height for a width: the content's height between ``minHeight`` and
-    /// ``maxCompressedHeight``, or ``maxExpandedHeight`` when maximised.
     /// How tall the text is at `width`, measured apart from the text view (so without
     /// the room kept for the button row).
     func textHeight(forWidth width: CGFloat) -> CGFloat {
@@ -406,10 +516,16 @@ public final class ComposerViewModel {
         sync.updateContentHeight()
     }
 
+    /// The height for a width: the content's height between ``minHeight`` and
+    /// ``maxCompressedHeight``, or ``maxExpandedHeight`` when maximised. It follows the
+    /// finger while the expand handle is dragged.
     func height(forWidth width: CGFloat) -> CGFloat {
-        if isMaximised { return maxExpandedHeight }
+        if isMaximised, expansionDrag == 0 { return maxExpandedHeight }
         let fitting = textView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        return min(max(ceil(fitting), minHeight), maxCompressedHeight)
+        let compressed = min(max(ceil(fitting), minHeight), maxCompressedHeight)
+        guard expansionDrag != 0 else { return compressed }
+        let base = isMaximised ? maxExpandedHeight : compressed
+        return min(max(base - expansionDrag, compressed), max(maxExpandedHeight, compressed))
     }
 }
 #endif
