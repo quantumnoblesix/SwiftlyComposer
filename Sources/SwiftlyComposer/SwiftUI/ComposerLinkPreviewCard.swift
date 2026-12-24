@@ -9,7 +9,8 @@ public struct ComposerLinkPreviewCard: View {
     private let strings: ComposerLinkPreviewStrings
     private let onClose: () -> Void
 
-    @State private var image: UIImage?
+    /// The decoded image with its source, so that it never shows for another link.
+    @State private var decoded: (source: ComposerLinkPreview.ImageSource, image: UIImage)?
     @ScaledMetric(relativeTo: .subheadline) private var scaledImageSize: CGFloat = 44
 
     /// A card that follows a model and dismisses its preview.
@@ -40,8 +41,8 @@ public struct ComposerLinkPreviewCard: View {
             }
         case .loaded(let preview):
             card(title: preview.title ?? preview.summary ?? preview.displayedSite, site: preview.displayedSite) {
-                if let image {
-                    Image(uiImage: image)
+                if let decoded, decoded.source == preview.image {
+                    Image(uiImage: decoded.image)
                         .resizable()
                         .scaledToFill()
                 } else {
@@ -49,7 +50,10 @@ public struct ComposerLinkPreviewCard: View {
                         .foregroundStyle(theme.colors.secondaryText)
                 }
             }
-            .task(id: preview.image) { image = await Self.decode(preview.image) }
+            .task(id: preview.image) {
+                guard let source = preview.image else { return }
+                decoded = await Self.decode(source).map { (source, $0) }
+            }
         }
     }
 
@@ -95,8 +99,8 @@ public struct ComposerLinkPreviewCard: View {
     }
 
     @concurrent
-    private static func decode(_ image: ComposerLinkPreview.ImageSource?) async -> UIImage? {
-        image.flatMap { ComposerLinkPreview.thumbnail(of: $0, maximumSize: 220) }
+    private static func decode(_ image: ComposerLinkPreview.ImageSource) async -> UIImage? {
+        ComposerLinkPreview.thumbnail(of: image, maximumSize: 220)
     }
 }
 #endif

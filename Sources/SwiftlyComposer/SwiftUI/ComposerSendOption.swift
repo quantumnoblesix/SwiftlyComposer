@@ -171,7 +171,7 @@ public struct ComposerSendMenu<Label: View>: View {
                 }
                 .menuStyle(.button)
                 .accessibilityActions { optionButtons(showsImages: false) }
-                // A menu takes no keyboard shortcut for its primary action.
+                // On a button of its own, so the shortcut can't open the menu or pick an option.
                 .background {
                     Button("", action: configuration.send)
                         .keyboardShortcut(.return, modifiers: .command)
