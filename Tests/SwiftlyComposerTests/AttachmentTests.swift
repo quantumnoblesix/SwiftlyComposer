@@ -1,4 +1,6 @@
 #if canImport(UIKit)
+import AVFoundation
+import ImageIO
 import SwiftUI
 import Testing
 import UIKit
@@ -160,6 +162,160 @@ import UniformTypeIdentifiers
         #expect(AttachmentLoader.fileName("..", for: .png) == "attachment.png")
     }
 
+    // MARK: - Metadata
+
+    private func prepare(_ url: URL, _ type: UTType, removingLocation: Bool = true) async throws -> ComposerAttachment {
+        try await AttachmentMetadata.prepare(LoadedAttachment(ComposerAttachment(fileURL: url, contentType: type)), removingLocation: removingLocation).keep()
+    }
+
+    private func source(_ url: URL) throws -> CGImageSource {
+        try #require(CGImageSourceCreateWithURL(url as CFURL, nil))
+    }
+
+    private func properties(_ url: URL, at index: Int = 0) throws -> [CFString: Any] {
+        try #require(CGImageSourceCopyPropertiesAtIndex(source(url), index, nil) as? [CFString: Any])
+    }
+
+    private func pixels(_ url: URL) throws -> Data {
+        let image = try #require(CGImageSourceCreateImageAtIndex(source(url), 0, nil))
+        return try #require(image.dataProvider?.data) as Data
+    }
+
+    @Test(arguments: [UTType.jpeg, .heic, .tiff, .png])
+    func removesOnlyTheLocationOfImages(type: UTType) async throws {
+        let original = try ImageFixture(type: type).data()
+        let url = try temporaryFile("photo.\(type.preferredFilenameExtension!)", original)
+        #expect(AttachmentMetadata.hasLocation(try source(url)))
+        let before = try pixels(url)
+
+        let attachment = try await prepare(url, type)
+        let result = attachment.fileURL
+        #expect(!AttachmentMetadata.hasLocation(try source(result)))
+        #expect(try properties(result)[kCGImagePropertyGPSDictionary] == nil)
+        #expect(try pixels(result) == before)
+        #expect(try properties(result)[kCGImagePropertyOrientation] as? Int == 6)
+        #expect(try properties(result)[kCGImagePropertyProfileName] as? String == "Display P3")
+        let exif = try properties(result)[kCGImagePropertyExifDictionary] as? [CFString: Any]
+        #expect(exif?[kCGImagePropertyExifLensModel] as? String == "Lens")
+        #expect(CGImageSourceGetType(try source(result)) as String? == type.identifier)
+
+        #expect(result.lastPathComponent == url.lastPathComponent)
+        #expect(attachment.contentType == type)
+        // On its side: 64 × 32 pixels are shown as 32 × 64.
+        #expect(attachment.pixelSize == CGSize(width: 32, height: 64))
+        #expect(attachment.fileSize == Int64(try Data(contentsOf: result).count))
+        #expect(attachment.duration == nil)
+        // The copy with the location is gone.
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+
+    @Test(arguments: [UTType.gif, .png], [true, false])
+    func animationsKeepTheirFrames(type: UTType, hasLocation: Bool) async throws {
+        let url = try temporaryFile("animation.\(type.preferredFilenameExtension!)", ImageFixture(type: type, frames: 3, hasLocation: hasLocation).data())
+        #expect(AttachmentMetadata.hasLocation(try source(url)) == hasLocation)
+        let original = try Data(contentsOf: url)
+        let result = try await prepare(url, type).fileURL
+        #expect(CGImageSourceGetCount(try source(result)) == 3)
+        #expect(!AttachmentMetadata.hasLocation(try source(result)))
+        for index in 0..<3 {
+            let properties = try properties(result, at: index)
+            let delay = (properties[kCGImagePropertyGIFDictionary] as? [CFString: Any])?[kCGImagePropertyGIFUnclampedDelayTime]
+                ?? (properties[kCGImagePropertyPNGDictionary] as? [CFString: Any])?[kCGImagePropertyAPNGUnclampedDelayTime]
+            #expect(abs((delay as? Double ?? 0) - 0.2) < 0.001)
+        }
+        let global = CGImageSourceCopyProperties(try source(result), nil) as? [CFString: Any]
+        let loops = (global?[kCGImagePropertyGIFDictionary] as? [CFString: Any])?[kCGImagePropertyGIFLoopCount]
+            ?? (global?[kCGImagePropertyPNGDictionary] as? [CFString: Any])?[kCGImagePropertyAPNGLoopCount]
+        #expect(loops as? Int == 4)
+        // Without a location there is nothing to rewrite.
+        if !hasLocation { #expect(try Data(contentsOf: result) == original) }
+    }
+
+    @Test func gainMapsSurvive() async throws {
+        for type in [UTType.jpeg, .heic] {
+            let url = try temporaryFile("hdr.\(type.preferredFilenameExtension!)", ImageFixture(type: type, hasGainMap: true).data())
+            #expect(CGImageSourceCopyAuxiliaryDataInfoAtIndex(try source(url), 0, kCGImageAuxiliaryDataTypeHDRGainMap) != nil)
+            let result = try source(try await prepare(url, type).fileURL)
+            #expect(!AttachmentMetadata.hasLocation(result))
+            #expect(CGImageSourceCopyAuxiliaryDataInfoAtIndex(result, 0, kCGImageAuxiliaryDataTypeHDRGainMap) != nil, "\(type)")
+        }
+    }
+
+    @Test func imagesOfReadOnlyTypesAreConverted() async throws {
+        let webP = try #require(UTType("org.webmproject.webp"))
+        let url = try temporaryFile("sticker.webp", ImageFixture.webPWithLocation())
+        #expect(AttachmentMetadata.hasLocation(try source(url)))
+        let attachment = try await prepare(url, webP)
+        #expect([.png, .jpeg].contains(attachment.contentType))
+        #expect(attachment.fileURL.pathExtension == attachment.contentType.preferredFilenameExtension)
+        #expect(!AttachmentMetadata.hasLocation(try source(attachment.fileURL)))
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+
+    @Test func locationStaysWhenAskedTo() async throws {
+        let original = try ImageFixture(type: .jpeg).data()
+        let url = try temporaryFile("photo.jpg", original)
+        let attachment = try await prepare(url, .jpeg, removingLocation: false)
+        #expect(attachment.fileURL == url)
+        #expect(try Data(contentsOf: url) == original)
+        #expect(attachment.pixelSize == CGSize(width: 32, height: 64))
+    }
+
+    @Test func unreadableImagesStayAsTheyAre() async throws {
+        let url = try temporaryFile("drawing.svg", Data("<svg/>".utf8))
+        let attachment = try await prepare(url, .svg)
+        #expect(attachment.fileURL == url)
+        #expect(attachment.pixelSize == nil)
+        #expect(attachment.fileSize == 6)
+    }
+
+    @Test(arguments: [(AVFileType.mov, UTType.quickTimeMovie), (.mp4, .mpeg4Movie)])
+    func removesTheLocationOfVideos(fileType: AVFileType, type: UTType) async throws {
+        let url = try temporaryFile("clip.\(type.preferredFilenameExtension!)", Data())
+        try await VideoFixture.write(to: url, fileType: fileType)
+        #expect(await AttachmentMetadata.hasLocation(AVURLAsset(url: url)))
+
+        let attachment = try await prepare(url, type)
+        let asset = AVURLAsset(url: attachment.fileURL)
+        #expect(await !AttachmentMetadata.hasLocation(asset))
+        #expect(attachment.fileURL.lastPathComponent == url.lastPathComponent)
+        // 160 × 96 pixels, turned by 90°.
+        #expect(attachment.pixelSize == CGSize(width: 96, height: 160))
+        #expect(abs((attachment.duration ?? 0) - 2) < 0.1)
+        #expect(attachment.fileSize == AttachmentLoader.fileSize(of: attachment.fileURL))
+        let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
+        #expect(try await track.load(.formatDescriptions).first?.mediaSubType == .h264)
+        #expect(try await track.load(.preferredTransform).b == 1)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+
+    @Test func initialisersStayCompatible() {
+        let url = URL(fileURLWithPath: "/tmp/a.png")
+        let attachment = ComposerAttachment(kind: .image, fileURL: url, contentType: .png)
+        #expect(attachment.pixelSize == nil && attachment.duration == nil && attachment.fileSize == nil)
+        #expect(attachment == ComposerAttachment(fileURL: url, contentType: .png))
+    }
+
+    @Test func temporaryFilesDeleteOnlyWhatIsTemporary() throws {
+        let caches = try #require(FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first)
+        let outside = caches.appendingPathComponent("keep-\(UUID().uuidString).txt")
+        try Data([1]).write(to: outside)
+        defer { try? FileManager.default.removeItem(at: outside) }
+        TemporaryFile(outside).delete()
+        #expect(FileManager.default.fileExists(atPath: outside.path))
+        // A path that only starts in the temporary directory.
+        let detour = FileManager.default.temporaryDirectory.path + "/../Library/Caches/" + outside.lastPathComponent
+        TemporaryFile(URL(fileURLWithPath: detour)).delete()
+        #expect(FileManager.default.fileExists(atPath: outside.path))
+
+        let inside = try temporaryFile("a.txt", Data([1]))
+        do { _ = TemporaryFile(inside) }
+        #expect(!FileManager.default.fileExists(atPath: inside.deletingLastPathComponent().path))
+        let kept = try temporaryFile("b.txt", Data([1]))
+        do { TemporaryFile(kept).keep() }
+        #expect(FileManager.default.fileExists(atPath: kept.path))
+    }
+
     // MARK: - Expand handle
 
     @Test func handleExpandsAndCollapsesPastTheThreshold() {
@@ -179,6 +335,128 @@ import UniformTypeIdentifiers
         let size = UIHostingController(rootView: handle).sizeThatFits(in: CGSize(width: 300, height: 1000))
         #expect(size.width == 300)
         #expect(size.height >= 20)
+    }
+}
+
+// MARK: - Fixtures
+
+/// A real image file: 64 × 32 pixels in Display P3, on its side, taken in Rome.
+struct ImageFixture {
+    var type: UTType
+    var frames = 1
+    var hasLocation = true
+    var hasGainMap = false
+
+    static var location: [CFString: Any] { [
+        kCGImagePropertyGPSLatitude: 41.9, kCGImagePropertyGPSLatitudeRef: "N",
+        kCGImagePropertyGPSLongitude: 12.5, kCGImagePropertyGPSLongitudeRef: "E",
+    ] }
+
+    func data() throws -> Data {
+        let data = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(data, type.identifier as CFString, frames, nil))
+        if frames > 1 {
+            CGImageDestinationSetProperties(destination, [
+                kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 4],
+                kCGImagePropertyPNGDictionary: [kCGImagePropertyAPNGLoopCount: 4],
+            ] as CFDictionary)
+        }
+        for frame in 0..<frames {
+            var properties: [CFString: Any] = [
+                kCGImagePropertyOrientation: 6,
+                kCGImagePropertyExifDictionary: [kCGImagePropertyExifLensModel: "Lens"],
+            ]
+            if hasLocation { properties[kCGImagePropertyGPSDictionary] = Self.location }
+            if frames > 1 {
+                properties[kCGImagePropertyGIFDictionary] = [kCGImagePropertyGIFDelayTime: 0.2]
+                properties[kCGImagePropertyPNGDictionary] = [kCGImagePropertyAPNGDelayTime: 0.2]
+            }
+            let image = try Self.image(shade: CGFloat(frame) / CGFloat(frames))
+            if type == .gif, hasLocation {
+                // GIF has no EXIF, only XMP.
+                let metadata = CGImageMetadataCreateMutable()
+                for (key, value) in Self.location {
+                    CGImageMetadataSetValueMatchingImageProperty(metadata, kCGImagePropertyGPSDictionary, key, value as CFTypeRef)
+                }
+                CGImageDestinationAddImageAndMetadata(destination, image, metadata, properties as CFDictionary)
+            } else {
+                CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+            }
+        }
+        if hasGainMap {
+            let description: [CFString: Any] = [
+                kCGImagePropertyPixelFormat: kCVPixelFormatType_OneComponent8,
+                kCGImagePropertyWidth: 32, kCGImagePropertyHeight: 16, kCGImagePropertyBytesPerRow: 32,
+            ]
+            let metadata = CGImageMetadataCreateMutable()
+            CGImageMetadataRegisterNamespaceForPrefix(metadata, "http://ns.apple.com/HDRGainMap/1.0/" as CFString, "HDRGainMap" as CFString, nil)
+            CGImageMetadataSetValueWithPath(metadata, nil, "HDRGainMap:HDRGainMapVersion" as CFString, 65536 as CFNumber)
+            CGImageDestinationAddAuxiliaryDataInfo(destination, kCGImageAuxiliaryDataTypeHDRGainMap, [
+                kCGImageAuxiliaryDataInfoData: Data(repeating: 99, count: 512),
+                kCGImageAuxiliaryDataInfoDataDescription: description,
+                kCGImageAuxiliaryDataInfoMetadata: metadata,
+            ] as CFDictionary)
+        }
+        #expect(CGImageDestinationFinalize(destination))
+        return data as Data
+    }
+
+    private static func image(shade: CGFloat) throws -> CGImage {
+        let space = try #require(CGColorSpace(name: CGColorSpace.displayP3))
+        let context = try #require(CGContext(data: nil, width: 64, height: 32, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(red: shade, green: 0.4, blue: 0.1, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 40, height: 32))
+        return try #require(context.makeImage())
+    }
+
+    /// A WebP of one pixel with EXIF, put together by hand because ImageIO can't write the type.
+    static func webPWithLocation() throws -> Data {
+        // The contents of an EXIF chunk are laid out like a TIFF file.
+        let exif = try ImageFixture(type: .tiff).data()
+        let pixel = try #require(Data(base64Encoded: "UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==")).dropFirst(12)
+        func size(_ count: Int) -> Data { withUnsafeBytes(of: UInt32(count).littleEndian) { Data($0) } }
+        func chunk(_ name: String, _ data: Data) -> Data {
+            Data(name.utf8) + size(data.count) + data + Data(count: data.count % 2)
+        }
+        let body = Data("WEBP".utf8) + chunk("VP8X", Data([8, 0, 0, 0, 0, 0, 0, 0, 0, 0])) + pixel + chunk("EXIF", exif)
+        return Data("RIFF".utf8) + size(body.count) + body
+    }
+}
+
+/// A real video of two seconds: 160 × 96 pixels, turned by 90°, taken in Rome.
+enum VideoFixture {
+    static func write(to url: URL, fileType: AVFileType = .mov, hasLocation: Bool = true) async throws {
+        try? FileManager.default.removeItem(at: url)
+        let writer = try AVAssetWriter(outputURL: url, fileType: fileType)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 160, AVVideoHeightKey: 96,
+        ])
+        input.transform = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 96, ty: 0)
+        if hasLocation {
+            writer.metadata = [AVMetadataIdentifier.commonIdentifierLocation, .quickTimeMetadataLocationISO6709, .quickTimeUserDataLocationISO6709].map {
+                let item = AVMutableMetadataItem()
+                item.identifier = $0
+                item.value = "+41.9000+012.5000/" as NSString
+                item.dataType = kCMMetadataBaseDataType_UTF8 as String
+                return item
+            }
+        }
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: 160, kCVPixelBufferHeightKey as String: 96,
+        ])
+        writer.add(input)
+        #expect(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        for frame in 0..<30 {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(1)) }
+            var buffer: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, try #require(adaptor.pixelBufferPool), &buffer)
+            adaptor.append(try #require(buffer), withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 15))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        #expect(writer.status == .completed)
     }
 }
 #endif
