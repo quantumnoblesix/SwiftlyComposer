@@ -234,9 +234,27 @@ enum MarkdownExporter {
     // MARK: - Escaping
 
     static func destination(_ url: String) -> String {
+        let url = escapingCharacterReferences(inURL: url)
         let needsBrackets = url.contains { $0 == " " || $0 == "(" || $0 == ")" }
         guard needsBrackets else { return url }
         return "<" + url.replacing("<", with: "%3C").replacing(">", with: "%3E") + ">"
+    }
+
+    /// Whether the `&` at `index` starts something like `&amp;` or `&#38;`, which
+    /// Markdown decodes. Any other `&` is left as it is, to keep the text readable.
+    private static func startsCharacterReference(_ characters: [Character], at index: Int) -> Bool {
+        let rest = characters[(index + 1)...]
+        guard let end = rest.firstIndex(where: { !($0.isASCII && ($0.isLetter || $0.isNumber)) && $0 != "#" }) else { return false }
+        return end > rest.startIndex && characters[end] == ";"
+    }
+
+    /// In a URL, Markdown decodes references before backslash escapes, so `\&` has no effect there.
+    private static func escapingCharacterReferences(inURL url: String) -> String {
+        guard url.contains("&") else { return url }
+        let characters = Array(url)
+        return characters.indices.map { index in
+            characters[index] == "&" && startsCharacterReference(characters, at: index) ? "&amp;" : String(characters[index])
+        }.joined()
     }
 
     /// Escapes characters that Markdown would read as syntax. At the start of
@@ -250,6 +268,8 @@ enum MarkdownExporter {
             let next = index + 1 < characters.count ? characters[index + 1] : nil
             if "\\*`[]<~".contains(character) || character == "|" && isSpoilerMarker(characters, at: index, afterPipe: afterPipe) {
                 result += "\\\(character)"
+            } else if character == "&", startsCharacterReference(characters, at: index) {
+                result += "\\&"
             } else if character == "_" {
                 let intraword = (previous?.isLetter == true || previous?.isNumber == true)
                     && (next?.isLetter == true || next?.isNumber == true)
