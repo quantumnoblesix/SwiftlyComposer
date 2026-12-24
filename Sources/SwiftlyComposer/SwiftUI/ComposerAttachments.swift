@@ -171,22 +171,129 @@ enum AttachmentLoader {
         }
     }
 
+    /// The types to accept in SwiftUI's `onDrop(of:)`. `.data` is there for files of any
+    /// kind and matches text too, so check `isComposerAttachment` before taking a drop.
+    static let dropTypes: [UTType] = [.image, .movie, .audio, .pdf, .fileURL, .data]
+
+    /// Copies pasted or dropped files to temporary files, in order. Skips what
+    /// isn't an attachment and what fails to load.
+    @MainActor static func load(_ providers: [NSItemProvider]) async -> [ComposerAttachment] {
+        await startLoading(providers).value
+    }
+
+    /// Like `load(_:)`, but every load has started when this returns.
+    /// A drop's data can only be requested while the drop is being handled, so call this
+    /// directly in the drop handler and wait for the task afterwards.
+    @MainActor static func startLoading(_ providers: [NSItemProvider]) -> Task<[ComposerAttachment], Never> {
+        let loads = providers.filter(\.isComposerAttachment).map(startLoading)
+        return Task {
+            var attachments: [ComposerAttachment] = []
+            for load in loads {
+                for await attachment in load { attachments.append(attachment) }
+            }
+            return attachments
+        }
+    }
+
+    /// Starts loading one provider. The stream has one attachment, or none if loading fails.
+    private static func startLoading(_ provider: NSItemProvider) -> AsyncStream<ComposerAttachment> {
+        let (stream, continuation) = AsyncStream.makeStream(of: ComposerAttachment.self)
+        let suggestedName = provider.suggestedName
+        // The system deletes the file when the completion handler returns, so it's copied there.
+        if let type = provider.composerFileType {
+            _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
+                if let url, let attachment = try? copy(url, as: type, suggestedName: suggestedName) {
+                    continuation.yield(attachment)
+                }
+                continuation.finish()
+            }
+        } else {
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                if let url, url.isFileURL, let attachment = load([url]).first {
+                    continuation.yield(attachment)
+                }
+                continuation.finish()
+            }
+        }
+        return stream
+    }
+
+    private static func copy(_ url: URL, as type: UTType, suggestedName: String?) throws -> ComposerAttachment {
+        let name = fileName(suggestedName ?? url.lastPathComponent, for: type, fallbackExtension: url.pathExtension)
+        let copy = try copyToTemporaryDirectory(url, named: name)
+        var contentType = type
+        // A general type, such as "image" or "data", says less than the file's extension.
+        if type.preferredFilenameExtension == nil,
+           let specific = UTType(filenameExtension: copy.pathExtension, conformingTo: type), specific.isDeclared {
+            contentType = specific
+        }
+        return ComposerAttachment(fileURL: copy, contentType: contentType)
+    }
+
+    /// A safe file name with an extension that fits the type. Suggested names often have
+    /// none, or the extension of another representation ("photo.heic" loaded as JPEG).
+    static func fileName(_ suggestedName: String, for type: UTType, fallbackExtension: String = "") -> String {
+        var name = suggestedName.replacingOccurrences(of: "/", with: "-")
+        if ["", ".", ".."].contains(name) { name = "attachment" }
+        guard let typeExtension = type.preferredFilenameExtension ?? (fallbackExtension.isEmpty ? nil : fallbackExtension) else { return name }
+        let current = (name as NSString).pathExtension
+        if !current.isEmpty, let currentType = UTType(filenameExtension: current), currentType.isDeclared {
+            // A general type fits any known extension.
+            if type.preferredFilenameExtension == nil || currentType.conforms(to: type) { return name }
+            if currentType.conforms(to: .image), type.conforms(to: .image) {
+                name = (name as NSString).deletingPathExtension
+            }
+        }
+        return current.lowercased() == typeExtension.lowercased() ? name : "\(name).\(typeExtension)"
+    }
+
     static func write(_ data: Data, as type: UTType) throws -> URL {
         let url = uniqueTemporaryURL(extension: type.preferredFilenameExtension ?? "dat")
         try data.write(to: url)
         return url
     }
 
-    static func copyToTemporaryDirectory(_ url: URL) throws -> URL {
+    static func copyToTemporaryDirectory(_ url: URL, named name: String? = nil) throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let copy = directory.appendingPathComponent(url.lastPathComponent)
+        let copy = directory.appendingPathComponent(name ?? url.lastPathComponent)
         try FileManager.default.copyItem(at: url, to: copy)
         return copy
     }
 
     static func uniqueTemporaryURL(extension pathExtension: String) -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("attachment-\(UUID().uuidString).\(pathExtension)")
+    }
+}
+
+extension NSItemProvider {
+    /// Whether this is a file to attach: an image, movie, audio, PDF, file URL or any other
+    /// file. Text and web links aren't; the text view inserts those itself.
+    var isComposerAttachment: Bool {
+        composerFileType != nil || hasFileURL
+    }
+
+    /// The registered type to load as a file, or `nil` when there is only a file URL or no
+    /// file at all. Providers list their types from the most to the least faithful.
+    fileprivate var composerFileType: UTType? {
+        let types = registeredContentTypes
+        let media = types.filter { type in
+            [UTType.image, .movie, .audio, .pdf].contains { type.conforms(to: $0) }
+        }
+        // Types without a file extension can be an app's private format, such as UIKit's archived image.
+        if let type = media.first(where: { $0.preferredFilenameExtension != nil }) ?? media.first { return type }
+
+        // `.url`, web archives and RTFD are data too, but the text view inserts them.
+        let inserted: [UTType] = [.text, .url, .webArchive, .rtfd, .flatRTFD]
+        let isInserted = { (type: UTType) in inserted.contains { type.conforms(to: $0) } }
+        // With a file URL the text is the file's, or its path, and not something to insert.
+        guard hasFileURL || !types.contains(where: isInserted) else { return nil }
+        let files = types.filter { $0.conforms(to: .data) && !isInserted($0) }
+        return files.first { $0.preferredFilenameExtension != nil } ?? files.first
+    }
+
+    private var hasFileURL: Bool {
+        registeredContentTypes.contains { $0.conforms(to: .fileURL) }
     }
 }
 
