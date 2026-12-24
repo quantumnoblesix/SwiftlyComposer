@@ -62,34 +62,90 @@ public struct ComposerSuggestionItem: Identifiable {
     }
 }
 
-/// A list of suggestions shown above the composer, at most four and a half rows tall.
+/// A list of suggestions shown above the composer, at most four and a half rows tall
+/// (two and a half at accessibility text sizes).
 public struct ComposerSuggestionList: View {
     private let items: [ComposerSuggestionItem]
     private let theme: ComposerTheme
+    private let highlightedID: String?
     private let onSelect: (ComposerSuggestionItem) -> Void
 
-    private let rowHeight: CGFloat = 52
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var scaledRowHeight: CGFloat = 52
+    @ScaledMetric(relativeTo: .body) private var avatarSize: CGFloat = 32
+    /// The height a row with a title and a subtitle needs in the theme's fonts.
+    @State private var contentHeight: CGFloat = 0
 
-    public init(items: [ComposerSuggestionItem], theme: ComposerTheme, onSelect: @escaping (ComposerSuggestionItem) -> Void) {
+    /// - Parameters:
+    ///   - items: The rows.
+    ///   - theme: The look of the list.
+    ///   - highlightedID: The `id` of the row that Return would choose, drawn highlighted
+    ///     and kept in view. `nil` highlights none.
+    ///   - onSelect: Called with the row that is tapped.
+    public init(
+        items: [ComposerSuggestionItem],
+        theme: ComposerTheme,
+        highlightedID: String? = nil,
+        onSelect: @escaping (ComposerSuggestionItem) -> Void
+    ) {
         self.items = items
         self.theme = theme
+        self.highlightedID = highlightedID
         self.onSelect = onSelect
+    }
+
+    /// Every row has the same height, at least the 44 points a button needs.
+    private var rowHeight: CGFloat { max(scaledRowHeight, contentHeight, 44) }
+
+    private var visibleRows: CGFloat {
+        min(CGFloat(items.count), dynamicTypeSize.isAccessibilitySize ? 2.5 : 4.5)
     }
 
     public var body: some View {
         if !items.isEmpty {
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(items) { item in
-                        Button { onSelect(item) } label: { row(item) }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(items) { item in
+                            let isHighlighted = item.id == highlightedID
+                            Button { onSelect(item) } label: {
+                                row(item)
+                                    .frame(height: rowHeight)
+                                    .background { if isHighlighted { highlight } }
+                                    .contentShape(Rectangle())
+                            }
                             .buttonStyle(.plain)
+                            .accessibilityAddTraits(isHighlighted ? .isSelected : [])
+                            .id(item.id)
+                        }
                     }
                 }
+                .scrollBounceBehavior(.basedOnSize)
+                .onChange(of: highlightedID, initial: true) {
+                    if let highlightedID { proxy.scrollTo(highlightedID) }
+                }
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(height: rowHeight * min(CGFloat(items.count), 4.5))
+            .frame(height: rowHeight * visibleRows)
+            .background(alignment: .top) { measuredRow }
             .composerSurface(theme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
+    }
+
+    private var highlight: some View {
+        RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .fill(theme.accentStyle(opacity: 0.16))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+    }
+
+    /// An invisible row that tells how tall the theme's fonts are at the current text size.
+    private var measuredRow: some View {
+        row(ComposerSuggestionItem(id: "", title: "Ag", subtitle: "Ag"))
+            .padding(.vertical, 6)
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+            .hidden()
+            .accessibilityHidden(true)
     }
 
     private func row(_ item: ComposerSuggestionItem) -> some View {
@@ -99,13 +155,13 @@ public struct ComposerSuggestionList: View {
                     image.resizable().scaledToFill()
                 } else {
                     Text(item.title.trimmingCharacters(in: CharacterSet(charactersIn: "@#:/")).prefix(1).uppercased())
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: avatarSize * 15 / 32, weight: .semibold))
                         .foregroundStyle(theme.colors.onAccent)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(theme.accentStyle)
                 }
             }
-            .frame(width: 32, height: 32)
+            .frame(width: avatarSize, height: avatarSize)
             .clipShape(Circle())
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.title)
@@ -121,8 +177,6 @@ public struct ComposerSuggestionList: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14)
-        .frame(height: rowHeight)
-        .contentShape(Rectangle())
     }
 }
 #endif

@@ -14,6 +14,12 @@ protocol ComposerTextViewHandler: AnyObject {
     func send()
     var canEditLastMessage: Bool { get }
     func editLastMessage()
+    /// Whether Up, Down, Tab, Return and Escape belong to the suggestion list.
+    var isChoosingSuggestion: Bool { get }
+    func moveSuggestionHighlight(by offset: Int)
+    func chooseSuggestion() -> Bool
+    var canEditLink: Bool { get }
+    func editLink()
     func handleBackspaceAtParagraphStart() -> Bool
     func paste(from pasteboard: UIPasteboard)
     func copySelection(to pasteboard: UIPasteboard, cut: Bool) -> Bool
@@ -44,7 +50,28 @@ public final class ComposerTextView: UITextView {
     }
     /// Receives pasted and dropped images, videos and files. Text is always pasted into the composer.
     var pasteHandler: (([NSItemProvider]) -> Void)?
-    var isPlainTextMode = false
+    var isPlainTextMode = false {
+        didSet { updateWritingToolsOptions() }
+    }
+
+    /// Whether Writing Tools may rewrite and proofread the message, where the device has
+    /// them. Mentions, code and links are left alone.
+    public var allowsWritingTools = true {
+        didSet { writingToolsBehavior = allowsWritingTools ? .default : .none }
+    }
+
+    /// Receives Genmoji, stickers and images that the keyboard inserts, so the app can send
+    /// them; a message's text can't hold them. Pasted and dropped images come here too when
+    /// nothing else takes pasted files. The keyboard offers Genmoji only while this is set.
+    public var insertedImageHandler: ((ComposerInsertedImage) -> Void)? {
+        didSet {
+            guard (insertedImageHandler != nil) != (oldValue != nil) else { return }
+            supportsAdaptiveImageGlyph = insertedImageHandler != nil
+            if isFirstResponder { reloadInputViews() }
+        }
+    }
+    /// While text is dragged within this view, a mention's picture isn't a new image.
+    private var isMovingOwnText = false
 
     let trailingDecorationView = TrailingDecorationView()
     private let layoutDelegate = ComposerLayoutManagerDelegate()
@@ -60,6 +87,8 @@ public final class ComposerTextView: UITextView {
         backgroundColor = .clear
         allowsEditingTextAttributes = true
         adjustsFontForContentSizeCategory = true
+        supportsAdaptiveImageGlyph = false
+        updateWritingToolsOptions()
         textDropDelegate = self
         addSubview(trailingDecorationView)
         registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) { (view: ComposerTextView, _) in
@@ -69,6 +98,12 @@ public final class ComposerTextView: UITextView {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    /// Results may carry inline formatting. Lists aren't allowed, because the composer draws
+    /// its markers instead of keeping them in the text, and it has no tables.
+    private func updateWritingToolsOptions() {
+        allowedWritingToolsResultOptions = isPlainTextMode ? [.plainText] : [.plainText, .richText]
     }
 
     // MARK: - Layout
@@ -122,8 +157,25 @@ public final class ComposerTextView: UITextView {
             newline.wantsPriorityOverSystemBehavior = true
             builtIn.append(newline)
         }
-        let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(handleEscapeKey))
-        builtIn.append(escape)
+        let isChoosingSuggestion = handler?.isChoosingSuggestion == true
+        // While text is being composed, Escape belongs to the input method.
+        if markedTextRange == nil {
+            let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(handleEscapeKey))
+            escape.wantsPriorityOverSystemBehavior = isChoosingSuggestion
+            builtIn.append(escape)
+        }
+        if isChoosingSuggestion {
+            for input in [UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow, "\t", "\r"] {
+                let command = UIKeyCommand(input: input, modifierFlags: [], action: #selector(handleSuggestionKey(_:)))
+                command.wantsPriorityOverSystemBehavior = true
+                builtIn.append(command)
+            }
+        }
+        if handler?.canEditLink == true {
+            let link = UIKeyCommand(input: "k", modifierFlags: .command, action: #selector(handleCommandK))
+            link.wantsPriorityOverSystemBehavior = true
+            builtIn.append(link)
+        }
         if handler?.sendsWithCommandReturn == true {
             let send = UIKeyCommand(input: "\r", modifierFlags: .command, action: #selector(handleCommandReturn))
             send.wantsPriorityOverSystemBehavior = true
@@ -150,6 +202,21 @@ public final class ComposerTextView: UITextView {
         handler?.editLastMessage()
     }
 
+    @objc private func handleSuggestionKey(_ keyCommand: UIKeyCommand) {
+        switch keyCommand.input {
+        case UIKeyCommand.inputUpArrow: handler?.moveSuggestionHighlight(by: -1)
+        case UIKeyCommand.inputDownArrow: handler?.moveSuggestionHighlight(by: 1)
+        case "\t": _ = handler?.chooseSuggestion()
+        default:
+            // The list may have closed since the key command was offered.
+            if handler?.chooseSuggestion() != true { insertText("\n") }
+        }
+    }
+
+    @objc private func handleCommandK() {
+        handler?.editLink()
+    }
+
     @objc private func handleShiftReturn() {
         handler?.insertNewline()
     }
@@ -169,6 +236,10 @@ public final class ComposerTextView: UITextView {
     // as programmatic `insertText(_:)`.
 
     public override func insertText(_ text: String) {
+        // A lone placeholder for an image would be an invisible character.
+        let cleaned = InsertedImages.removingPlaceholders(from: text)
+        guard cleaned.isEmpty == text.isEmpty else { return }
+        let text = cleaned
         if text == "\n", markedTextRange == nil, !isInsertingNewline, handler?.handleReturn() == true {
             return
         }
@@ -189,6 +260,57 @@ public final class ComposerTextView: UITextView {
             return
         }
         super.deleteBackward()
+    }
+
+    // MARK: - Genmoji, stickers and images
+
+    public override func insert(_ adaptiveImageGlyph: NSAdaptiveImageGlyph, replacementRange: UITextRange) {
+        guard insertedImageHandler != nil else { return }
+        if !replacementRange.isEmpty { replace(replacementRange, withText: "") }
+        deliver([ComposerInsertedImage(adaptiveImageGlyph)])
+    }
+
+    public override func insertAttributedText(_ string: NSAttributedString) {
+        let (text, images) = InsertedImages.extract(from: string)
+        if text.length > 0 || string.length == 0 { super.insertAttributedText(text) }
+        deliver(images)
+    }
+
+    public override func replace(_ range: UITextRange, withAttributedText attributedText: NSAttributedString) {
+        let (text, images) = InsertedImages.extract(from: attributedText)
+        // An image that is refused leaves the text it would have replaced.
+        if text.length > 0 || attributedText.length == 0 || insertedImageHandler != nil {
+            super.replace(range, withAttributedText: text)
+        }
+        deliver(images)
+    }
+
+    /// Hands images taken out of the text to the app.
+    func deliver(_ images: [ComposerInsertedImage]) {
+        guard !isMovingOwnText, let insertedImageHandler else { return }
+        images.forEach(insertedImageHandler)
+    }
+
+    /// Whether the app takes any of the pasted or dropped files.
+    private func acceptsFiles(among providers: [NSItemProvider]) -> Bool {
+        pasteHandler != nil && providers.contains(where: \.isComposerAttachment)
+            || insertedImageHandler != nil && providers.contains(where: InsertedImages.isImage)
+    }
+
+    /// Hands pasted or dropped files to the app: to the paste handler, or images to the
+    /// image handler without one.
+    private func receiveFiles(_ providers: [NSItemProvider]) {
+        if let pasteHandler {
+            pasteHandler(providers)
+        } else if insertedImageHandler != nil {
+            // A drop's data can only be requested now, so loading starts before the task.
+            let loads = providers.filter(InsertedImages.isImage).map(InsertedImages.startLoading)
+            Task { [weak self] in
+                for load in loads {
+                    for await image in load { self?.insertedImageHandler?(image) }
+                }
+            }
+        }
     }
 
     // MARK: - Composition and dictation
@@ -277,7 +399,7 @@ public final class ComposerTextView: UITextView {
         if action == #selector(paste(_:)) {
             let pasteboard = UIPasteboard.general
             return pasteboard.hasStrings || pasteboard.contains(pasteboardTypes: [UTType.html.identifier])
-                || (pasteHandler != nil && Self.hasAttachments(pasteboard))
+                || acceptsFiles(among: pasteboard.itemProviders)
         }
         if isPlainTextMode, [#selector(toggleBoldface(_:)), #selector(toggleItalics(_:)), #selector(toggleUnderline(_:))].contains(action) {
             return false
@@ -287,8 +409,9 @@ public final class ComposerTextView: UITextView {
 
     public override func paste(_ sender: Any?) {
         let pasteboard = UIPasteboard.general
-        if let pasteHandler, Self.hasAttachments(pasteboard) {
-            pasteHandler(pasteboard.itemProviders)
+        let providers = pasteboard.itemProviders
+        if acceptsFiles(among: providers) {
+            receiveFiles(providers)
             return
         }
         if isPlainTextMode {
@@ -310,8 +433,18 @@ public final class ComposerTextView: UITextView {
         }
     }
 
-    static func hasAttachments(_ pasteboard: UIPasteboard) -> Bool {
-        pasteboard.itemProviders.contains(where: \.isComposerAttachment)
+    // Stickers and paste buttons skip `paste(_:)`; UIKit would put their images in the text.
+
+    public override func canPaste(_ itemProviders: [NSItemProvider]) -> Bool {
+        let others = itemProviders.filter { !$0.isComposerAttachment }
+        return acceptsFiles(among: itemProviders) || (!others.isEmpty && super.canPaste(others))
+    }
+
+    public override func paste(itemProviders: [NSItemProvider]) {
+        let files = itemProviders.filter(\.isComposerAttachment)
+        if !files.isEmpty { receiveFiles(files) }
+        let others = itemProviders.filter { !$0.isComposerAttachment }
+        if !others.isEmpty { super.paste(itemProviders: others) }
     }
 
     // MARK: - Undo
@@ -325,21 +458,27 @@ public final class ComposerTextView: UITextView {
 
 // MARK: - Drops
 
-/// Files go to the paste handler, or are refused without one; the text view would
-/// otherwise insert images into the text, which a message can't hold.
+/// Files go to the paste handler, or images to the image handler, and are refused without
+/// one; the text view would otherwise insert images into the text, which a message can't hold.
 extension ComposerTextView: UITextDropDelegate {
     public func textDroppableView(_ textDroppableView: UIView & UITextDroppable, proposalForDrop drop: any UITextDropRequest) -> UITextDropProposal {
         let providers = drop.dropSession.items.map(\.itemProvider)
         guard providers.contains(where: \.isComposerAttachment) else { return drop.suggestedProposal }
-        guard pasteHandler != nil else { return UITextDropProposal(operation: .forbidden) }
+        // A file dragged from this view is the picture of a mention.
+        guard !drop.isSameView, acceptsFiles(among: providers) else { return UITextDropProposal(operation: .forbidden) }
         let proposal = UITextDropProposal(operation: .copy)
         proposal.dropPerformer = .delegate
         return proposal
     }
 
     public func textDroppableView(_ textDroppableView: UIView & UITextDroppable, willPerformDrop drop: any UITextDropRequest) {
+        isMovingOwnText = drop.isSameView
         let attachments = drop.dropSession.items.map(\.itemProvider).filter(\.isComposerAttachment)
-        if !attachments.isEmpty { pasteHandler?(attachments) }
+        if !attachments.isEmpty { receiveFiles(attachments) }
+    }
+
+    public func textDroppableView(_ textDroppableView: UIView & UITextDroppable, dropSessionDidEnd session: any UIDropSession) {
+        isMovingOwnText = false
     }
 }
 
