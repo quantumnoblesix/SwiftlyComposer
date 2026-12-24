@@ -57,6 +57,9 @@ public struct ComposerAttachmentTray: View {
                             .transition(reduceMotion ? .opacity : .scale(scale: 0.8).combined(with: .opacity))
                         }
                     }
+                    // Not on the scroll view, which would become one element without its items.
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(strings.attachments)
                 }
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
@@ -67,8 +70,6 @@ public struct ComposerAttachmentTray: View {
                     withAnimation(animation) { proxy.scrollTo(new, anchor: .trailing) }
                 }
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(strings.attachments)
         }
     }
 }
@@ -195,24 +196,41 @@ private struct AttachmentCell: View {
         .background(theme.colors.bannerBackground, in: shape)
         .clipShape(shape)
         .overlay {
-            if item.state == .failed { shape.strokeBorder(theme.colors.destructive, lineWidth: 1) }
+            if item.state == .failed {
+                shape.strokeBorder(theme.colors.destructive, lineWidth: 1)
+            } else {
+                // Keeps the edge of a white picture visible on a white bar.
+                shape.strokeBorder(.primary.opacity(0.12), lineWidth: 0.5)
+            }
         }
         .contentShape(shape)
     }
 
     private var failure: some View {
         VStack(spacing: 4) {
-            Image(systemName: item.canRetry ? "arrow.clockwise" : "exclamationmark.triangle")
-                .font(.system(size: 17, weight: .semibold))
+            // With large text, a card's name needs the room more.
+            if item.kind != .file || !dynamicTypeSize.isAccessibilitySize {
+                Image(systemName: item.canRetry ? "arrow.clockwise" : "exclamationmark.triangle")
+                    .font(.system(size: 17, weight: .semibold))
+            }
             Text(item.canRetry ? strings.retry : strings.failed)
                 .font(theme.fonts.caption)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .minimumScaleFactor(0.6)
+            // Cards have room to say which file it is.
+            if item.kind == .file, let name = item.name {
+                Text(name)
+                    .font(theme.fonts.caption)
+                    .foregroundStyle(theme.colors.secondaryText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .minimumScaleFactor(0.8)
+            }
         }
         .foregroundStyle(theme.colors.destructive)
         .padding(.horizontal, 6)
-        .padding(.top, 14)
+        .padding(.top, item.kind == .file ? 0 : 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -256,6 +274,7 @@ private struct AttachmentCell: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(strings.remove)
     }
 }
 
