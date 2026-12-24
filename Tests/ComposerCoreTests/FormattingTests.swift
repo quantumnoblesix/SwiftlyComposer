@@ -156,6 +156,19 @@ import Testing
         m.apply(.codeBlock)
         #expect(m.debugMarkup == "``` {a\n``` b}|")
     }
+
+    @Test(arguments: [
+        ("{a\n```swift b\nc}|", "```swift {a\n```swift b\n```swift c}|"),
+        ("```swift {a\nb<br>c}|", "```swift {a\n```swift b\n```swift c}|"),
+        ("``` {a\nb\n```swift c\nd}|", "``` {a\n``` b\n```swift c\n```swift d}|"),
+    ])
+    func codeBlockTakesTheLanguageOfSelectedCodeLines(markup: String, expected: String) {
+        var m = model(markup)
+        m.apply(.codeBlock)
+        #expect(m.debugMarkup == expected)
+        m.apply(.undo)
+        #expect(m.debugMarkup == markup)
+    }
 }
 
 @Suite struct UndoTests {

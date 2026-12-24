@@ -33,6 +33,22 @@ import Testing
         #expect(m.markdown == "1\\. not a list")
     }
 
+    @Test(arguments: ["&amp;", "a &lt;b&gt; &#65; &#x41; &copy;", "&&amp;", "\\&amp;", "&unknown;", "&amp"])
+    func characterReferencesInTextAreKept(text: String) {
+        let doc = Document(plainText: text)
+        #expect(Document(markdown: doc.markdown) == doc, "\(doc.markdown)")
+        #expect(Document(markdown: doc.messageMarkdown) == doc, "\(doc.messageMarkdown)")
+        let link = Document(paragraphs: [Paragraph(inlines: [.text(text, TextStyle(formats: [.bold], link: "https://x.org/?a=1&copy;=2&b=(&lt;)"))])])
+        #expect(Document(markdown: link.markdown) == link, "\(link.markdown)")
+        let code = Document(paragraphs: [Paragraph(inlines: [.text(text, TextStyle(formats: [.inlineCode]))])])
+        #expect(Document(markdown: code.markdown) == code, "\(code.markdown)")
+    }
+
+    @Test func plainAmpersandsStayReadable() {
+        #expect(Document(plainText: "R&D & a&b; c").markdown == "R&D & a\\&b; c")
+        #expect(document("<a href=\"https://x.org/?a=1&b=2\">l</a>").markdown == "[l](https://x.org/?a=1&b=2)")
+    }
+
     @Test func codeSpanWithBackticks() {
         #expect(document("<code>a`b</code>").markdown == "``a`b``")
     }
@@ -63,6 +79,19 @@ import Testing
 
         after
         """.replacing("> \n", with: ">\n"))
+    }
+
+    @Test func codeBlockLanguage() {
+        let doc = document("```swift let x\n```swift let y")
+        #expect(doc.markdown == "```swift\nlet x\nlet y\n```")
+        #expect(doc.messageMarkdown == doc.markdown)
+    }
+
+    @Test(arguments: ["", "a b", "a`b", "a\nb", "a\u{FFFC}"])
+    func unusableCodeBlockLanguageIsLeftOut(language: String) {
+        let doc = Document(paragraphs: [Paragraph(containers: [.codeBlock(language: language)], inlines: [.text("x", .plain)])])
+        #expect(doc.markdown == "```\nx\n```")
+        #expect(doc.messageMarkdown == "```\nx\n```")
     }
 
     @Test func mentions() {
@@ -106,16 +135,26 @@ import Testing
         end
         """
         #expect(Document(markdown: markdown).debugDescription == """
-        Title
+        h1. Title
         > quote
         > - item
         5. five
         5. six
         5. - nested
-        ``` let x = 1
-        ```
+        ```swift let x = 1
+        ```swift
         end
         """)
+    }
+
+    @Test func codeBlockLanguageIsTheFirstWordOfTheInfoString() {
+        #expect(Document(markdown: "``` swift title=\"a b\"\nx\n```").debugDescription == "```swift x")
+        #expect(Document(markdown: "~~~ a`b\nx\n~~~").debugDescription == "``` x")
+        #expect(Document(markdown: "    indented").debugDescription == "``` indented")
+    }
+
+    @Test func dropsAttachmentCharacters() {
+        #expect(Document(markdown: "a\u{FFFC}b `c\u{FFFC}`\n\n```\nd\u{FFFC}\n```").debugDescription == "ab <code>c</code>\n``` d")
     }
 
     @Test func autolinksAndLinks() {
@@ -144,6 +183,9 @@ import Testing
         "3. three\n3. four\n- bullet",
         "> quote\n> - item\n> > nested",
         "``` code\n```   indented\n``` a ``` fence",
+        "```swift let x\n```swift \n```c++ int y\n``` plain",
+        "- item\n- ```objective-c code in item",
+        "```a&amp;b\\*\"<c> odd name",
         "- item\n- 1. ordered child",
         "first\nsecond",
     ])

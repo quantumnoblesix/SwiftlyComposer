@@ -19,12 +19,22 @@ public struct ComposerModel: Sendable {
     /// Extra prefixes that start a suggestion, e.g. `["!", "++"]`.
     public var customSuggestionPatterns: [String] = []
 
-    /// The most characters the content may have; typing and pasting stop at
-    /// the limit. `nil` for no limit.
+    /// The most characters the content may have; typing, pasting and new
+    /// paragraphs stop at the limit. `nil` for no limit.
+    ///
+    /// Mentions count as their display text and custom emoji as their `:shortcode:`.
+    /// Content set with ``setContent(_:selection:)``, mentions and custom emoji are
+    /// never cut, so they may exceed the limit; see ``isOverCharacterLimit``.
     public var characterLimit: Int?
 
     /// The number of characters of the content, as counted against ``characterLimit``.
     public var characterCount: Int { document.plainText.count }
+
+    /// Whether the content has more characters than ``characterLimit`` allows,
+    /// e.g. to block sending.
+    public var isOverCharacterLimit: Bool {
+        characterLimit.map { characterCount > $0 } ?? false
+    }
 
     /// Markdown shortcuts converted while typing. Set to `[]` for manual
     /// formatting only.
@@ -80,15 +90,14 @@ public struct ComposerModel: Sendable {
     }
 
     /// Replaces `range` with `text`. `"\n"` in `text` starts a new paragraph and
-    /// ``Inline/lineBreakCharacter`` inserts a line break.
+    /// ``Inline/lineBreakCharacter`` inserts a line break. Any
+    /// ``Inline/attachmentCharacter`` in `text` is dropped.
     @discardableResult
     public mutating func replaceText(in range: TextRange, with text: String) -> ComposerUpdate {
         let range = range.clamped(to: document.length)
-        var text = text.normalizingLineEndings()
-        if let characterLimit, !text.isEmpty {
-            let removed = document.slice(range).plainText.count
-            let available = max(0, characterLimit - (characterCount - removed))
-            if text.count > available { text = String(text.prefix(available)) }
+        var text = text.removingAttachmentCharacters().normalizingLineEndings()
+        if !text.isEmpty, let room = characterRoom(replacing: range) {
+            text = String(text.prefix(room))
         }
         guard !(range.isEmpty && text.isEmpty) else { return makeUpdate(.keep) }
 
@@ -137,9 +146,10 @@ public struct ComposerModel: Sendable {
 
     /// Deletes the selection, or the character before the cursor.
     ///
-    /// At the start of a paragraph: a list item leaves its innermost list
-    /// (outdenting a nested item), the first paragraph of a quote or code block
-    /// leaves that block, and any other paragraph joins the one before it.
+    /// At the start of a paragraph: a heading becomes a normal paragraph, a list
+    /// item leaves its innermost list (outdenting a nested item), the first
+    /// paragraph of a quote or code block leaves that block, and any other
+    /// paragraph joins the one before it.
     @discardableResult
     public mutating func backspace() -> ComposerUpdate {
         guard selection.isEmpty else { return replaceText(in: selection, with: "") }
@@ -150,6 +160,10 @@ public struct ComposerModel: Sendable {
         if location.offset > 0 {
             let length = paragraph.characterLength(endingAt: location.offset)
             return replaceText(in: TextRange(start: cursor - length, end: cursor), with: "")
+        }
+
+        if paragraph.headingLevel != nil {
+            return editBlocks { $0.paragraphs[location.paragraph].headingLevel = nil }
         }
 
         if let innermost = paragraph.containers.last {
@@ -185,40 +199,59 @@ public struct ComposerModel: Sendable {
     ///
     /// In an empty list item, quote or code-block paragraph, Enter leaves the
     /// innermost block instead; an empty line in the middle of a code block is kept.
+    /// An empty heading becomes a normal paragraph. Splitting a heading leaves a
+    /// heading on the sides that have text, so Enter at its end starts a normal paragraph.
+    /// No paragraph is added when ``characterLimit`` leaves no room for it.
     @discardableResult
     public mutating func enter() -> ComposerUpdate {
-        history.willEdit(.other, from: snapshot)
-        defer { history.didEdit(.other, cursor: selection.start) }
-
+        let before = snapshot
         if !selection.isEmpty {
             removeText(in: selection)
+            normalizeCodeBlocks()
             selection = .cursor(selection.start)
         }
-        if autoFormatCodeFence() {
-            return makeUpdate(.replaceAll(document, selection: selection))
-        }
-
-        let location = document.location(of: selection.start)
-        let paragraph = document.paragraphs[location.paragraph]
-
-        if paragraph.isEmpty, !paragraph.containers.isEmpty {
-            let nextIsSameBlock = location.paragraph + 1 < document.paragraphs.count
-                && document.paragraphs[location.paragraph + 1].containers == paragraph.containers
-            if !(paragraph.isCodeBlock && nextIsSameBlock) {
-                document.paragraphs[location.paragraph].containers.removeLast()
-                pendingFormats = [:]
-                return makeUpdate(.replaceAll(document, selection: selection))
+        if !autoFormatCodeFence(), !leaveBlockFromEmptyParagraph() {
+            if characterRoom(replacing: selection) != 0 {
+                startParagraph()
+            } else if before.selection.isEmpty {
+                return makeUpdate(.keep)
             }
         }
+        history.willEdit(.other, from: before)
+        history.didEdit(.other, cursor: selection.start)
+        return makeUpdate(.replaceAll(document, selection: selection))
+    }
 
+    /// Takes the empty paragraph at the cursor out of its innermost block, or
+    /// turns it from a heading into a normal paragraph.
+    /// Returns `false` if there is none to leave.
+    private mutating func leaveBlockFromEmptyParagraph() -> Bool {
+        let index = document.paragraphIndex(containing: selection.start)
+        let paragraph = document.paragraphs[index]
+        guard paragraph.isEmpty else { return false }
+        if paragraph.headingLevel != nil {
+            document.paragraphs[index].headingLevel = nil
+            return true
+        }
+        guard !paragraph.containers.isEmpty else { return false }
+        let nextIsSameBlock = index + 1 < document.paragraphs.count
+            && document.paragraphs[index + 1].containers == paragraph.containers
+        guard !(paragraph.isCodeBlock && nextIsSameBlock) else { return false }
+        document.paragraphs[index].containers.removeLast()
+        pendingFormats = [:]
+        return true
+    }
+
+    /// Splits the paragraph at the cursor and carries the active formats over to an empty new one.
+    private mutating func startParagraph() {
+        let index = document.paragraphIndex(containing: selection.start)
         let carriedFormats = insertionStyle(for: selection).formats
         splitParagraph(at: selection.start)
         selection = .cursor(selection.start + 1)
         pendingFormats = [:]
-        if document.paragraphs[location.paragraph + 1].isEmpty {
+        if document.paragraphs[index + 1].isEmpty {
             for format in carriedFormats { pendingFormats[format] = true }
         }
-        return makeUpdate(.replaceAll(document, selection: selection))
     }
 
     // MARK: - Actions
@@ -230,6 +263,9 @@ public struct ComposerModel: Sendable {
         if let format = action.inlineFormat {
             return toggle(format)
         }
+        if let level = action.headingLevel {
+            return toggleHeading(level)
+        }
         switch action {
         case .orderedList: return toggleList(.ordered)
         case .unorderedList: return toggleList(.unordered)
@@ -239,7 +275,9 @@ public struct ComposerModel: Sendable {
         case .codeBlock: return toggleCodeBlock()
         case .undo: return undo()
         case .redo: return redo()
-        case .link, .bold, .italic, .underline, .strikethrough, .inlineCode: return makeUpdate(.keep)
+        case .link, .bold, .italic, .underline, .strikethrough, .inlineCode, .spoiler,
+             .heading1, .heading2, .heading3, .heading4, .heading5, .heading6:
+            return makeUpdate(.keep)
         }
     }
 
@@ -278,6 +316,15 @@ public struct ComposerModel: Sendable {
         )
     }
 
+    /// How many characters may replace `range` before the content reaches
+    /// ``characterLimit``. `nil` without a limit.
+    func characterRoom(replacing range: TextRange) -> Int? {
+        guard let characterLimit else { return nil }
+        let before = document.slice(TextRange(start: 0, end: range.start)).plainText.count
+        let after = document.slice(TextRange(start: range.end, end: document.length)).plainText.count
+        return max(0, characterLimit - before - after)
+    }
+
     /// Runs a block-level change as one undo step.
     mutating func editBlocks(_ change: (inout Document) -> Void) -> ComposerUpdate {
         history.willEdit(.other, from: snapshot)
@@ -313,10 +360,10 @@ public struct ComposerModel: Sendable {
             return style
         }
 
-        let before = paragraph.inlines.inline(atCodeUnit: location.offset - 1)?.style
-        let after = paragraph.inlines.inline(atCodeUnit: location.offset)?.style
-        var style = TextStyle(formats: before?.formats ?? (location.offset == 0 ? after?.formats : nil) ?? [])
-        if let link = before?.link, link == after?.link {
+        let before = paragraph.inlines.inline(atCodeUnit: location.offset - 1)
+        let after = paragraph.inlines.inline(atCodeUnit: location.offset)
+        var style = before?.continuedStyle ?? (location.offset == 0 ? after?.continuedStyle : nil) ?? .plain
+        if let link = before?.style?.link, link == after?.style?.link {
             style.link = link
         }
 
@@ -350,14 +397,16 @@ public struct ComposerModel: Sendable {
             .replacing(from: location.offset, to: location.offset, with: inlines)
     }
 
-    /// Splits a paragraph in two; both halves keep its containers.
+    /// Splits a paragraph in two; both halves keep its containers. A half of a
+    /// heading stays a heading if it has text.
     mutating func splitParagraph(at offset: Int) {
         let location = document.location(of: offset)
         let paragraph = document.paragraphs[location.paragraph]
         let (head, tail) = paragraph.inlines.split(at: location.offset)
         document.paragraphs[location.paragraph].inlines = head
+        if head.isEmpty { document.paragraphs[location.paragraph].headingLevel = nil }
         document.paragraphs.insert(
-            Paragraph(containers: paragraph.containers, inlines: tail),
+            Paragraph(containers: paragraph.containers, headingLevel: tail.isEmpty ? nil : paragraph.headingLevel, inlines: tail),
             at: location.paragraph + 1
         )
     }

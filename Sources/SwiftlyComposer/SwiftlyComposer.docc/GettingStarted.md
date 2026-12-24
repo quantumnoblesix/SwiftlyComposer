@@ -19,6 +19,8 @@ struct ChatScreen: View {
                         send(markdown: content.markdown, html: content.html, mentions: mentions, mode: mode)
                     case .voice(let voice, let mode):
                         upload(voice.fileURL, duration: voice.duration, waveform: voice.waveform, mode: mode)
+                    case .attachments(let files, let caption, let mentions, let mode):
+                        upload(files, caption: caption.html, mentions: mentions, mode: mode)
                     }
                 }
             }
@@ -28,6 +30,10 @@ struct ChatScreen: View {
 
 The bar empties itself after sending. Set ``ComposerViewModel/returnKeyBehavior`` to `.send`
 to send with Return; Shift-Return then starts a new paragraph on a hardware keyboard.
+⌘Return always sends.
+
+Set ``ComposerViewModel/onContentChange`` to hear about every change, for example to send typing
+notifications.
 
 ## The "+" button and attachments
 
@@ -51,6 +57,29 @@ ComposerBar(viewModel: composer, placeholder: "Message", onSend: send)
 Remove, reorder or rename the built-in actions, add your own, or add any menu content with
 ``ComposerBar/attachmentMenu(_:)``. ``ComposerBar/leadingButton(_:)-(ComposerLeadingButton)`` hides the button
 (`.hidden`), and ``ComposerBar/leadingButton(_:)-(()->Content)`` replaces it with your own view.
+
+Files and photos pasted into the field or dropped on the bar reach the same `onAttachments`
+handler. Pass a `pasteHandler` to the bar to load them yourself.
+
+### Collect attachments under one caption
+
+With a ``ComposerAttachmentQueue``, files wait in a tray above the text until the user sends them
+together, with what is written as their caption. They arrive as
+``ComposerMessage/attachments(_:caption:mentions:mode:)`` instead of in `onAttachments`:
+
+```swift
+composer.attachmentQueue = ComposerAttachmentQueue(maximumItemCount: 10, maximumFileSize: 50_000_000)
+```
+
+The tray shows thumbnails, what is still loading and what failed, and the bar explains what goes over a
+limit. The queue removes the place where photos and videos were taken, except from the few videos where
+that isn't possible; see ``ComposerAttachmentQueue/removesLocation``, which also turns it off.
+Attachments aren't part of a draft.
+
+### Genmoji and stickers
+
+A message's text can't hold the images the keyboard inserts. Receive them with
+``ComposerBar/onInsertedImage(_:)`` to send them; the keyboard offers Genmoji only then.
 
 ## Accessory buttons
 
@@ -94,6 +123,21 @@ only the rows, because who can be mentioned is your app's knowledge:
 }
 ```
 
+On a hardware keyboard the arrow keys move through the list, Tab and Return choose a row, and Escape
+closes it.
+
+Emoji with images of your own complete with
+``ComposerSuggestionItem/customEmoji(_:image:)``. Give the composer your image loader to draw them;
+until an image is there, the emoji shows as its `:shortcode:`:
+
+```swift
+composer.customEmojiRenderer = ImageCustomEmojiRenderer { emoji, refresh in
+    if let image = images.cached(emoji.url) { return image }
+    Task { if await images.load(emoji.url) { refresh() } }
+    return nil
+}
+```
+
 Links already in content you load or paste become mention pills when a rule recognises them.
 Matrix permalinks are recognised by default; add rules for your own links, or replace the list:
 
@@ -101,6 +145,9 @@ Matrix permalinks are recognised by default; add rules for your own links, or re
 composer.mentionRules.append(.urlPrefix("https://chat.example.com/u/", kind: .user))
 composer.mentionRules.append(.urlPattern(#"^myapp://room/(.+)$"#, kind: .room))
 ```
+
+If someone may not mention others, set ``ComposerViewModel/allowsMentions`` to `false`: `@` and
+`#` then suggest nothing and the sent mentions stay empty.
 
 For a list of your own, use ``ComposerBar/suggestions(_:)`` and complete with
 ``ComposerViewModel/complete(_:with:)``. ``ComposerBar/topAccessory(_:)`` adds any view above the
@@ -110,13 +157,71 @@ Call ``ComposerViewModel/startReply(_:)`` or ``ComposerViewModel/startEditing(_:
 the reply or edit banner inside the field; Escape or the banner's close button cancels. Replace
 the banners with ``ComposerBar/header(_:)``.
 
+## Replies, edits and drafts
+
+An edit sets aside what was being written, with its reply, and brings it back once the edit is
+sent or cancelled. Pass a ``ComposerEdit/Kind`` to edit a caption instead of a message, and use
+``ComposerBar/onEditLastMessage(_:)`` to start editing with Up Arrow from an empty field:
+
+```swift
+composer.startEditing(ComposerEdit(id: photo.id, kind: .editCaption), html: photo.captionHTML)
+```
+
+``ComposerViewModel/draft`` is `Codable` and remembers the reply or edit it belongs to. Save it
+when the user leaves, and restore it when they come back:
+
+```swift
+.onDisappear { drafts.save(composer.draft, for: room) }
+.task { if let draft = await drafts.load(for: room) { composer.restore(draft) } }
+```
+
+If your app stores only the ID of the message replied to, restore the draft with a
+``ComposerReply`` whose `isLoading` is `true`, and call ``ComposerViewModel/updateReply(_:)`` once
+you have the message.
+
+## Silent and scheduled messages
+
+Holding the send button offers other ways to send, once the bar's handler receives the
+``ComposerSendDetails``:
+
+```swift
+ComposerBar(viewModel: composer) { message, details in
+    send(message, silently: details.delivery.isSilent, at: details.delivery.date)
+}
+.sendOptions([.silent, .schedule])
+```
+
+Your app does the scheduling. If you send voice messages with ``ComposerBar/onSendVoiceMessage(_:)-((VoiceMessage,ComposerMode)->Void)``,
+use the version whose handler also takes a ``ComposerDelivery``.
+
+## Link previews
+
+Loading a page tells its site the user's IP address and what they are writing, so previews are off
+until you choose who loads them: ``SystemLinkPreviewProvider`` from the device, or a
+``ComposerLinkPreviewProvider`` of your own that goes through your server.
+
+```swift
+composer.linkPreviewProvider = SystemLinkPreviewProvider()
+```
+
+The card shows above the text and arrives as ``ComposerSendDetails/linkPreview``.
+
+## Long messages
+
+``ComposerBar/expandHandle(_:)`` adds a handle at the top of the field to drag it taller, always
+or only while the formatting toolbar shows.
+
 ## Formatting
 
 Formatting is both automatic and manual. ``ComposerViewModel/autoFormatting`` converts
-Markdown shortcuts while typing: `- `, `1. ` and `> ` at the start of a line, three backticks
-and Return for a code block, and `**bold**`, `*italic*`, `~~strike~~` or backticks around
-text; set it to `[]` for manual formatting only. Manual formatting comes
-from the toolbar, the selection's "Format" menu and ⌘B / ⌘I / ⌘U.
+Markdown shortcuts while typing: `- `, `1. `, `> ` and `# ` to `###### ` at the start of a line, three backticks
+and Return for a code block, and `**bold**`, `*italic*`, `~~strike~~`, `||spoiler||` or backticks
+around text; set it to `[]` for manual formatting only. Manual formatting comes
+from the toolbar, the selection's "Format" menu, ⌘B / ⌘I / ⌘U, and ⌘K for links. Pasting a web address over selected
+text links it. Choose the toolbar's buttons with ``ComposerBar/formattingActions(_:)``.
+
+Writing Tools can rewrite a message where the device has them, leaving mentions, code, links and spoilers
+alone; ``ComposerViewModel/allowsWritingTools`` turns that off.
 
 ## Voice messages
 
@@ -133,6 +238,25 @@ recording so far, and the middle button continues recording into the same messag
 `.hold`, holding the microphone records and releasing sends; slide left to cancel, or up to the
 lock to continue hands-free. ``ComposerBar/voiceRecordingAccessory(_:)`` adds a view at the end
 of the capsule, such as a "view once" toggle.
+
+A phone call, or leaving the app or the screen, pauses the recording; it never continues by
+itself. While replying, the banner stays above the recording.
+
+To keep the recording on screen until it is uploaded, send it with
+``ComposerBar/onSendVoiceMessage(_:)-((VoiceMessage,ComposerMode)->Void)``. If your handler throws, an alert says so and the recording
+can be sent again:
+
+```swift
+.onSendVoiceMessage { voice, mode in try await room.upload(voice, mode: mode) }
+```
+
+Set a ``ComposerViewModel/voiceTranscriber`` to offer turning a recording into text before it is
+sent; the words go along as ``VoiceMessage/transcript``. ``OnDeviceVoiceTranscriber`` never sends the audio
+anywhere. On iOS 18 it needs an `NSSpeechRecognitionUsageDescription`:
+
+```swift
+composer.voiceTranscriber = OnDeviceVoiceTranscriber()
+```
 
 Recorders of your own can pause by implementing ``VoiceMessageRecorder/pause()`` and
 ``VoiceMessageRecorder/resume()``; recorders that can't offer a stop button instead.

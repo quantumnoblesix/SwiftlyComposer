@@ -133,7 +133,7 @@ import UIKit
         let menu = try #require(composer.textView.editMenu(for: range, suggestedActions: []))
         let format = try #require(menu.children.compactMap { $0 as? UIMenu }.first { $0.title == "Format" })
         let actions = format.children.compactMap { $0 as? UIAction }
-        #expect(actions.map(\.title) == ["Bold", "Italic", "Underline", "Strikethrough", "Code"])
+        #expect(actions.map(\.title) == ["Bold", "Italic", "Underline", "Strikethrough", "Code", "Spoiler"])
         #expect(actions.first?.state == .on)
     }
 }

@@ -22,13 +22,14 @@ public struct Document: Hashable, Sendable {
     public var isEmpty: Bool { length == 0 }
 
     /// The text as the editor shows it: paragraphs joined by `"\n"`, with
-    /// placeholder characters for line breaks and mentions. Offsets in
+    /// placeholder characters for line breaks, mentions and custom emoji. Offsets in
     /// ``TextRange`` index into this string.
     public var renderedText: String {
         paragraphs.map(\.renderedText).joined(separator: "\n")
     }
 
-    /// The text without formatting, with mentions spelled out.
+    /// The text without formatting, with mentions spelled out and custom emoji
+    /// as their `:shortcode:`.
     public var plainText: String {
         paragraphs.map(\.plainText).joined(separator: "\n")
     }

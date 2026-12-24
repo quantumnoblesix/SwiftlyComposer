@@ -18,8 +18,14 @@ final class FakeRecorder: VoiceMessageRecorder {
 
     var supportsPausing: Bool { pauses }
 
+    private(set) var paused = 0
+    /// Runs while pausing, before the message is returned.
+    var whilePausing: (() async -> Void)?
+
     func pause() async throws -> VoiceMessage {
-        try await message()
+        paused += 1
+        await whilePausing?()
+        return try await message()
     }
 
     func resume() async throws {
@@ -49,6 +55,13 @@ final class FakeRecorder: VoiceMessageRecorder {
     }
 
     func cancel() { cancelled = true }
+}
+
+/// An audio recorder the system has stopped: its time reads whatever the test says.
+private final class StubAudioRecorder: AVAudioRecorder, @unchecked Sendable {
+    nonisolated(unsafe) var time: TimeInterval = 0
+    override var currentTime: TimeInterval { time }
+    override func stop() {}
 }
 
 @MainActor
@@ -310,21 +323,10 @@ final class FakeRecorder: VoiceMessageRecorder {
     @Test func audioSegmentsAreJoined() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        func tone(_ name: String, seconds: Double) throws -> URL {
-            let url = directory.appendingPathComponent(name)
-            let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
-            let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1]
-            let file = try AVAudioFile(forWriting: url, settings: settings)
-            let frames = AVAudioFrameCount(44_100 * seconds)
-            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
-            buffer.frameLength = frames
-            let samples = try #require(buffer.floatChannelData)[0]
-            for frame in 0..<Int(frames) { samples[frame] = sin(Float(frame) * 0.06) * 0.3 }
-            try file.write(from: buffer)
-            return url
-        }
-        let first = try tone("a.m4a", seconds: 0.6)
-        let second = try tone("b.m4a", seconds: 0.9)
+        let first = directory.appendingPathComponent("a.m4a")
+        let second = directory.appendingPathComponent("b.m4a")
+        try writeTone(to: first, seconds: 0.6)
+        try writeTone(to: second, seconds: 0.9)
         let output = directory.appendingPathComponent("joined.m4a")
         try await AudioRecorder.join([first, second], into: output)
         let duration = try await AVURLAsset(url: output).load(.duration).seconds
@@ -389,6 +391,309 @@ final class FakeRecorder: VoiceMessageRecorder {
         try recorder.prepareSession()
         recorder.endSession()
         #expect(session.allowHapticsAndSystemSoundsDuringRecording == before)
+    }
+
+    // MARK: Interruptions
+
+    private func interrupt(_ type: AVAudioSession.InterruptionType = .began) {
+        NotificationCenter.default.post(
+            name: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance(),
+            userInfo: [AVAudioSessionInterruptionTypeKey: type.rawValue]
+        )
+    }
+
+    private func enterBackground() {
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+    }
+
+    private func wait(until condition: () -> Bool) async throws {
+        for _ in 0..<80 where !condition() {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+    }
+
+    private func isPaused(_ composer: ComposerViewModel) -> Bool {
+        if case .paused = composer.voiceState { true } else { false }
+    }
+
+    private func isPreview(_ composer: ComposerViewModel) -> Bool {
+        if case .preview = composer.voiceState { true } else { false }
+    }
+
+    private func pausingRecorder() -> FakeRecorder {
+        let recorder = FakeRecorder()
+        recorder.pauses = true
+        return recorder
+    }
+
+    @Test func interruptionPausesAndNeverResumes() async throws {
+        let composer = makeComposer()
+        let recorder = pausingRecorder()
+        composer.voiceRecorder = recorder
+        await composer.startVoiceRecording()
+        recorder.time = 2
+        interrupt()
+        try await wait { isPaused(composer) }
+        guard case .paused(let message) = composer.voiceState else {
+            Issue.record("expected a pause, got \(composer.voiceState)")
+            return
+        }
+        #expect(message.duration == 2)
+
+        interrupt(.ended)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(isPaused(composer))
+        #expect(recorder.resumed == 0)
+        composer.deleteVoiceRecording()
+    }
+
+    @Test func enteringTheBackgroundPauses() async throws {
+        let composer = makeComposer()
+        composer.voiceRecorder = pausingRecorder()
+        await composer.startVoiceRecording()
+        enterBackground()
+        try await wait { isPaused(composer) }
+        #expect(isPaused(composer))
+        composer.deleteVoiceRecording()
+    }
+
+    @Test func theEndOfAnInterruptionDoesNotPause() async throws {
+        let composer = makeComposer()
+        let recorder = pausingRecorder()
+        composer.voiceRecorder = recorder
+        await composer.startVoiceRecording()
+        interrupt(.ended)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(composer.voiceState == .recording)
+        #expect(recorder.paused == 0)
+        composer.deleteVoiceRecording()
+    }
+
+    @Test func interruptionStopsARecorderThatCantPause() async throws {
+        let composer = makeComposer()
+        let recorder = FakeRecorder()
+        composer.voiceRecorder = recorder
+        await composer.startVoiceRecording()
+        interrupt()
+        try await wait { isPreview(composer) }
+        #expect(isPreview(composer))
+        #expect(recorder.stopped)
+        #expect(!composer.isVoiceRecordingLocked)
+        composer.deleteVoiceRecording()
+    }
+
+    @Test func resumingAHeldRecordingIsHandsFree() async throws {
+        let composer = makeComposer()
+        composer.voiceRecorder = pausingRecorder()
+        composer.voiceRecordingGesture = .hold
+        await composer.startVoiceRecording()
+        composer.isVoiceHoldShown = true
+        #expect(!composer.isVoiceRecordingHandsFree)
+        interrupt()
+        try await wait { isPaused(composer) }
+        await composer.resumeVoiceRecording()
+        #expect(composer.voiceState == .recording)
+        #expect(composer.isVoiceRecordingHandsFree)
+        #expect(!composer.isVoiceHoldShown)
+
+        // The resumed recording is watched, too.
+        interrupt()
+        try await wait { isPaused(composer) }
+        #expect(isPaused(composer))
+        composer.deleteVoiceRecording()
+    }
+
+    @Test func liftingTheFingerSendsOnlyWhatIsStillHeld() async throws {
+        let composer = makeComposer()
+        let recorder = pausingRecorder()
+        composer.voiceRecorder = recorder
+        var sent = 0
+        composer.onSend = { _ in sent += 1 }
+
+        // The finger lifts while the recorder is still pausing, and once more when it has.
+        recorder.whilePausing = { await composer.sendHeldVoiceRecording() }
+        await composer.startVoiceRecording()
+        interrupt()
+        try await wait { isPaused(composer) }
+        await composer.sendHeldVoiceRecording()
+        #expect(isPaused(composer))
+        #expect(sent == 0)
+        composer.deleteVoiceRecording()
+
+        await composer.startVoiceRecording()
+        await composer.sendHeldVoiceRecording()
+        #expect(sent == 1)
+        #expect(composer.voiceState == .idle)
+    }
+
+    @Test func nothingIsHandledWhenIdle() async throws {
+        let composer = makeComposer()
+        let recorder = pausingRecorder()
+        composer.voiceRecorder = recorder
+        interrupt()
+        enterBackground()
+        await composer.startVoiceRecording()
+        composer.deleteVoiceRecording()
+        interrupt()
+        enterBackground()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(composer.voiceState == .idle)
+        #expect(recorder.paused == 0)
+        #expect(!recorder.stopped)
+    }
+
+    @Test func aCallThatAlsoHidesTheAppPausesOnce() async throws {
+        let composer = makeComposer()
+        let recorder = pausingRecorder()
+        recorder.whilePausing = { try? await Task.sleep(for: .milliseconds(100)) }
+        composer.voiceRecorder = recorder
+        await composer.startVoiceRecording()
+        interrupt()
+        enterBackground()
+        try await wait { isPaused(composer) }
+        #expect(isPaused(composer))
+        #expect(recorder.paused == 1)
+        #expect(!recorder.cancelled)
+        composer.deleteVoiceRecording()
+    }
+
+    @Test func deletingWhilePausingStaysDeleted() async {
+        let composer = makeComposer()
+        let recorder = pausingRecorder()
+        recorder.whilePausing = { composer.deleteVoiceRecording() }
+        composer.voiceRecorder = recorder
+        await composer.startVoiceRecording()
+        await composer.pauseVoiceRecording()
+        #expect(composer.voiceState == .idle)
+        #expect(composer.voiceError == nil)
+    }
+
+    // MARK: Built-in recorder
+
+    private func makeDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    private func writeTone(to url: URL, seconds: Double) throws {
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
+        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1]
+        let file = try AVAudioFile(forWriting: url, settings: settings)
+        let frames = AVAudioFrameCount(44_100 * seconds)
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+        buffer.frameLength = frames
+        let samples = try #require(buffer.floatChannelData)[0]
+        for frame in 0..<Int(frames) { samples[frame] = sin(Float(frame) * 0.06) * 0.3 }
+        try file.write(from: buffer)
+    }
+
+    /// A segment being recorded, without a microphone.
+    private func segment(_ name: String, in directory: URL, seconds: Double) throws -> StubAudioRecorder {
+        let url = directory.appendingPathComponent(name)
+        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1]
+        let segment = try StubAudioRecorder(url: url, settings: settings)
+        segment.time = seconds
+        try writeTone(to: url, seconds: seconds)
+        return segment
+    }
+
+    @Test func durationSurvivesTheSystemStoppingTheRecorder() async throws {
+        let recorder = AudioRecorder()
+        let segment = try segment("a.m4a", in: makeDirectory(), seconds: 0.6)
+        recorder.recorder = segment
+        #expect(recorder.currentTime == 0.6)
+        segment.time = 0
+        #expect(recorder.currentTime == 0.6)
+        #expect(try await recorder.pause().duration == 0.6)
+        #expect(recorder.currentTime == 0.6)
+        recorder.cancel()
+        #expect(recorder.currentTime == 0)
+    }
+
+    @Test func audioIsKeptWhenJoiningFails() async throws {
+        let directory = try makeDirectory()
+        let recorder = AudioRecorder(directory: directory)
+        let composer = makeComposer()
+        composer.voiceRecorder = recorder
+        var sent: [ComposerMessage] = []
+        composer.onSend = { sent.append($0) }
+        recorder.recorder = try segment("a.m4a", in: directory, seconds: 0.6)
+        let paused = try await recorder.pause()
+        composer.voiceState = .paused(paused)
+
+        let second = directory.appendingPathComponent("b.m4a")
+        recorder.recorder = try segment("b.m4a", in: directory, seconds: 0.9)
+        try Data("unreadable".utf8).write(to: second)
+        await composer.stopAndSendVoiceRecording()
+        #expect(sent.isEmpty)
+        #expect(composer.voiceError != nil)
+        #expect(isPaused(composer))
+        #expect(FileManager.default.fileExists(atPath: paused.fileURL.path))
+        #expect(FileManager.default.fileExists(atPath: second.path))
+
+        // Joining works again: sending retries it with everything recorded.
+        try writeTone(to: second, seconds: 0.9)
+        await composer.stopAndSendVoiceRecording()
+        guard case .voice(let voice, _) = try #require(sent.first) else {
+            Issue.record("expected a voice message")
+            return
+        }
+        #expect(voice.duration == 1.5)
+        let duration = try await AVURLAsset(url: voice.fileURL).load(.duration).seconds
+        #expect(abs(duration - 1.5) < 0.15, "\(duration)")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).count == 1)
+    }
+
+    // MARK: Audio session
+
+    @Test func recordingAllowsBluetoothMicrophones() throws {
+        let recorder = AudioRecorder()
+        try recorder.prepareSession()
+        defer { recorder.endSession() }
+        let session = AVAudioSession.sharedInstance()
+        #expect(session.category == .playAndRecord)
+        #expect(session.categoryOptions.contains([.allowBluetoothHFP, .defaultToSpeaker]))
+    }
+
+    @Test func pausingReleasesTheSessionAndHaptics() async throws {
+        let shared = AVAudioSession.sharedInstance()
+        let before = shared.allowHapticsAndSystemSoundsDuringRecording
+        let recorder = AudioRecorder()
+        var changes: [Bool] = []
+        recorder.session.setActive = { changes.append($0) }
+        recorder.recorder = try segment("a.m4a", in: makeDirectory(), seconds: 0.6)
+        try recorder.prepareSession()
+        try recorder.session.activate()
+        _ = try await recorder.pause()
+        #expect(changes == [true, false])
+        #expect(shared.allowHapticsAndSystemSoundsDuringRecording == before)
+        // Not the recorder's any more, so stopping leaves it alone.
+        _ = try await recorder.stop()
+        #expect(changes == [true, false])
+    }
+
+    @Test func playerReleasesOnlyASessionItActivated() async throws {
+        let url = try makeDirectory().appendingPathComponent("a.m4a")
+        try writeTone(to: url, seconds: 0.3)
+        let player = VoicePlayer()
+        var changes: [Bool] = []
+        player.session.setActive = { changes.append($0) }
+        player.load(url)
+        player.stop()
+        #expect(changes.isEmpty)
+
+        player.togglePlayback()
+        #expect(changes == [true])
+        player.stop()
+        #expect(changes == [true, false])
+
+        // Played to the end.
+        player.load(url)
+        player.togglePlayback()
+        try await wait { !player.isPlaying }
+        #expect(changes == [true, false, true, false])
     }
 }
 #endif

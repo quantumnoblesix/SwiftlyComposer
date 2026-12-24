@@ -3,10 +3,14 @@
 ///
 /// One line per paragraph. A line starts with its containers, outermost
 /// first and separated by spaces: `>` quote, `-` bullet item, `1.` numbered
-/// item (`3.` for a list starting at 3), and ```` ``` ```` code line. The content follows:
+/// item (`3.` for a list starting at 3), and ```` ``` ```` code line (```` ```swift ````
+/// for a code block with a language). A heading then has its level: `h1.` to `h6.`.
+/// The content follows:
 ///
 /// - Formats: `<b>`, `<i>`, `<u>`, `<s>`, `<code>`, and links as `<a href="…">`.
-/// - Line breaks: `<br>`. Mentions: `<@Display Name>`. Any other `<` is literal text.
+/// - Spoilers: `<spoiler>`, or `<spoiler reason="…">`. They also hold mentions and custom emoji.
+/// - Line breaks: `<br>`. Mentions: `<@Display Name>`. Custom emoji: `<:shortcode:>`, without
+///   their URL. Any other `<` is literal text.
 /// - Selection: `|` is a cursor; `{…}|` is a selected range.
 ///
 /// Example: `> - he<b>{llo}|</b>` is a bullet item in a quote with "llo" bold and selected.
@@ -16,18 +20,21 @@ enum DebugMarkup {
         case .quote: ">"
         case .list(.unordered, _): "-"
         case .list(.ordered, let start): "\(start)."
-        case .codeBlock: "```"
+        case .codeBlock(let language): "```\(language ?? "")"
         }
     }
 
-    /// Reads one container token (`>`, `-`, `N.` or ```` ``` ````) followed by a space or the end of the line.
+    /// Reads one container token (`>`, `-`, `N.`, ```` ``` ```` or ```` ```language ````) followed by a space or the end of the line.
     private static func readContainer(from line: inout Substring) -> BlockContainer? {
         let word = line.prefix { $0 != " " }
         let container: BlockContainer
         switch word {
         case ">": container = .quote
         case "-": container = .list(.unordered)
-        case "```": container = .codeBlock
+        case "```": container = .codeBlock()
+        case _ where word.hasPrefix("```"):
+            guard let language = BlockContainer.usableCodeLanguage(word.dropFirst(3)) else { return nil }
+            container = .codeBlock(language: language)
         default:
             guard word.hasSuffix("."), let start = Int(word.dropLast()) else { return nil }
             container = .list(.ordered, start: start)
@@ -37,12 +44,34 @@ enum DebugMarkup {
         return container
     }
 
+    /// Reads `h1.` to `h6.` followed by a space or the end of the line.
+    private static func readHeadingLevel(from line: inout Substring) -> Int? {
+        let word = line.prefix { $0 != " " }
+        guard word.count == 3, word.hasPrefix("h"), word.hasSuffix("."),
+              let level = Int(word.dropFirst().dropLast()), (1...6).contains(level) else { return nil }
+        line = line.dropFirst(word.count)
+        if line.hasPrefix(" ") { line = line.dropFirst() }
+        return level
+    }
+
     private enum Tag: Equatable {
+        case spoiler(Spoiler)
         case link(String)
         case format(InlineFormat)
 
+        /// The tags around an inline, outermost first.
+        static func tags(for inline: Inline) -> [Tag] {
+            var tags: [Tag] = inline.spoiler.map { [.spoiler($0)] } ?? []
+            if let style = inline.style {
+                if let link = style.link { tags.append(.link(link)) }
+                tags += style.formats.subtracting([.spoiler]).sorted().map(Tag.format)
+            }
+            return tags
+        }
+
         var open: String {
             switch self {
+            case .spoiler(let spoiler): spoiler.reason.map { "<spoiler reason=\"\($0)\">" } ?? "<spoiler>"
             case .link(let url): "<a href=\"\(url)\">"
             case .format(let format): "<\(DebugMarkup.name(of: format))>"
             }
@@ -50,6 +79,7 @@ enum DebugMarkup {
 
         var close: String {
             switch self {
+            case .spoiler: "</spoiler>"
             case .link: "</a>"
             case .format(let format): "</\(DebugMarkup.name(of: format))>"
             }
@@ -63,6 +93,7 @@ enum DebugMarkup {
         case .underline: "u"
         case .strikethrough: "s"
         case .inlineCode: "code"
+        case .spoiler: "spoiler"
         }
     }
 
@@ -98,8 +129,8 @@ enum DebugMarkup {
             var position = paragraphStart
             for inline in paragraph.inlines {
                 switch inline {
-                case .text(let string, let style):
-                    switchTags(to: (style.link.map { [Tag.link($0)] } ?? []) + style.formats.sorted().map(Tag.format))
+                case .text(let string, _):
+                    switchTags(to: Tag.tags(for: inline))
                     markers(at: position)
                     var remaining = string
                     var start = position
@@ -118,16 +149,21 @@ enum DebugMarkup {
                     markers(at: position)
                     content += "<br>"
                 case .mention(let mention):
-                    switchTags(to: [])
+                    switchTags(to: Tag.tags(for: inline))
                     markers(at: position)
                     content += "<@\(mention.displayText)>"
+                case .customEmoji(let emoji):
+                    switchTags(to: Tag.tags(for: inline))
+                    markers(at: position)
+                    content += "<\(emoji.plainText)>"
                 }
                 position += inline.length
             }
             markers(at: position)
             switchTags(to: [])
 
-            let prefix = paragraph.containers.map(token(for:)).joined(separator: " ")
+            let heading = paragraph.headingLevel.map { ["h\($0)."] } ?? []
+            let prefix = (paragraph.containers.map(token(for:)) + heading).joined(separator: " ")
             lines.append([prefix, content].filter { !$0.isEmpty }.joined(separator: " "))
             paragraphStart = position + 1
         }
@@ -151,9 +187,12 @@ enum DebugMarkup {
                 containers.append(container)
             }
 
+            let headingLevel = readHeadingLevel(from: &line)
+
             var inlines: [Inline] = []
             var formats: Set<InlineFormat> = []
             var link: String?
+            var spoiler: Spoiler?
             var cursor = line.startIndex
             while cursor < line.endIndex {
                 let character = line[cursor]
@@ -173,8 +212,18 @@ enum DebugMarkup {
                         inlines.append(.lineBreak)
                         offset += 1
                     } else if tag.hasPrefix("@") {
-                        inlines.append(.mention(Mention(kind: .user, url: nil, displayText: String(tag.dropFirst()))))
+                        inlines.append(.mention(Mention(kind: .user, url: nil, displayText: String(tag.dropFirst()), spoiler: spoiler)))
                         offset += 1
+                    } else if tag.hasPrefix(":") {
+                        let shortcode = String(tag.dropFirst().dropLast())
+                        inlines.append(.customEmoji(CustomEmoji(shortcode: shortcode, url: "mxc://example.org/\(shortcode)", spoiler: spoiler)))
+                        offset += 1
+                    } else if tag == "spoiler" {
+                        spoiler = Spoiler()
+                    } else if tag.hasPrefix("spoiler reason=\"") {
+                        spoiler = Spoiler(reason: String(tag.dropFirst(16).dropLast()))
+                    } else if tag == "/spoiler" {
+                        spoiler = nil
                     } else if tag.hasPrefix("a href=\"") {
                         link = String(tag.dropFirst(8).dropLast())
                     } else if tag == "/a" {
@@ -185,11 +234,13 @@ enum DebugMarkup {
                         formats.insert(format)
                     }
                 default:
-                    inlines.append(.text(String(character), TextStyle(formats: formats, link: link)))
+                    var style = TextStyle(formats: formats, link: link)
+                    style.spoiler = spoiler
+                    inlines.append(.text(String(character), style))
                     offset += character.utf16.count
                 }
             }
-            paragraphs.append(Paragraph(containers: containers, inlines: inlines))
+            paragraphs.append(Paragraph(containers: containers, headingLevel: headingLevel, inlines: inlines))
         }
 
         let selection = selectionStart.map { TextRange(start: $0, end: selectionEnd ?? $0) }
@@ -198,10 +249,14 @@ enum DebugMarkup {
 
     /// Reads a known tag starting after `<`. Anything else is literal text.
     private static func readTag(in line: Substring, from start: Substring.Index) -> (String, Substring.Index)? {
-        guard let close = line[start...].firstIndex(of: ">") else { return nil }
+        // A quoted reason or URL may contain `>`.
+        let end = line[start...].hasPrefix("spoiler reason=\"") ? line[start...].firstRange(of: "\">")?.lowerBound : start
+        guard let end, let close = line[end...].firstIndex(of: ">") else { return nil }
         let tag = String(line[start..<close])
         let name = tag.hasPrefix("/") ? String(tag.dropFirst()) : tag
+        let isEmoji = tag.count > 2 && tag.hasPrefix(":") && tag.hasSuffix(":")
         let known = tag == "br" || tag.hasPrefix("@") || tag.hasPrefix("a href=\"") || tag == "/a"
+            || isEmoji || tag.hasPrefix("spoiler reason=\"")
             || format(named: name) != nil
         return known ? (tag, line.index(after: close)) : nil
     }
@@ -226,7 +281,7 @@ extension ComposerModel {
 
 extension Document {
     /// A compact notation of the document for debugging: one line per paragraph,
-    /// block markers (`>`, `-`, `1.`, ` ``` `) then content with HTML-like tags.
+    /// block markers (`>`, `-`, `1.`, ` ``` `, `h1.`) then content with HTML-like tags.
     public var debugDescription: String {
         DebugMarkup.render(self, selection: nil)
     }

@@ -42,7 +42,15 @@ import Testing
         m.type("```swift")
         m.enter()
         m.type("let x")
-        #expect(m.debugMarkup == "``` let x|")
+        #expect(m.debugMarkup == "```swift let x|")
+        #expect(m.document.paragraphs[0].containers == [.codeBlock(language: "swift")])
+    }
+
+    @Test func codeFenceWithoutLanguage() {
+        var m = ComposerModel()
+        m.type("```")
+        m.enter()
+        #expect(m.document.paragraphs[0].containers == [.codeBlock()])
     }
 
     @Test func undoRestoresTypedMarkdown() {

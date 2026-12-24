@@ -21,11 +21,12 @@ it, outermost first, in ``Paragraph/containers``:
 | `[.list(.unordered)]` | A bullet item |
 | `[.list(.ordered), .list(.unordered)]` | A bullet item nested in a numbered item |
 | `[.quote, .list(.unordered)]` | A bullet item inside a quote |
-| `[.codeBlock]` | One line of a code block |
+| `[.codeBlock()]` | One line of a code block |
+| `[.codeBlock(language: "swift")]` | One line of a code block with a language |
 
-Consecutive paragraphs with the same containers form one block. This makes Enter, Backspace,
-indenting and joining paragraphs simple operations on a list, while HTML and Markdown export
-rebuild the nested tree.
+Consecutive paragraphs with the same containers form one block, so neighbouring code lines with
+different languages are separate code blocks. This makes Enter, Backspace, indenting and joining
+paragraphs simple operations on a list, while HTML and Markdown export rebuild the nested tree.
 
 ## Updates
 
@@ -45,5 +46,6 @@ Setting new content clears the history.
 HTML is read by a forgiving built-in parser and written in two flavours: editor HTML, which
 reads back unchanged, and message HTML for a Matrix `formatted_body`. Markdown is read with
 [swift-markdown](https://github.com/swiftlang/swift-markdown); a single newline starts a new
-paragraph, as in a chat composer. Links that a ``MentionDetector`` recognises become mentions
-on import.
+paragraph, as in a chat composer. A code block's language is the `language-…` class of its `code`
+or `pre` element in HTML, and the first word after the opening fence in Markdown. Links that a
+``MentionDetector`` recognises become mentions on import.

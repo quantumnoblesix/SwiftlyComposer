@@ -16,6 +16,13 @@ enum SampleData {
     static let emoji: [(name: String, value: String)] = [
         ("smile", "😄"), ("heart", "❤️"), ("thumbsup", "👍"), ("tada", "🎉"),
     ]
+    /// A custom emoji, whose image would come from your server.
+    static let swift = CustomEmoji(shortcode: "swift", url: "mxc://example.org/swift", title: "Swift bird")
+
+    static func image(for emoji: CustomEmoji) -> UIImage? {
+        guard emoji.url == swift.url else { return nil }
+        return UIImage(systemName: "swift")?.withTintColor(.systemOrange, renderingMode: .alwaysOriginal)
+    }
 }
 
 extension SampleData {
@@ -35,7 +42,8 @@ extension SampleData {
         case .slash:
             return commands.filter(matches).map { ComposerSuggestionItem.command($0, description: "Command") }
         case .colon:
-            return emoji.filter { matches($0.name) }.map { ComposerSuggestionItem.emoji($0.value, shortcode: $0.name) }
+            let custom = matches(swift.shortcode) ? [ComposerSuggestionItem.customEmoji(swift, image: Image(systemName: "swift"))] : []
+            return custom + emoji.filter { matches($0.name) }.map { ComposerSuggestionItem.emoji($0.value, shortcode: $0.name) }
         case .custom:
             return []
         }

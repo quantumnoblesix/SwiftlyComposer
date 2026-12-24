@@ -2,10 +2,11 @@
 /// need it.
 indirect enum Block: Equatable {
     case paragraph([Inline])
+    case heading(level: Int, [Inline])
     case quote([Block])
     /// A list; each item is a list of blocks.
     case list(ListStyle, start: Int, items: [[Block]])
-    case codeBlock(lines: [String])
+    case codeBlock(language: String?, lines: [String])
 }
 
 enum BlockTree {
@@ -21,7 +22,7 @@ enum BlockTree {
         while index < paragraphs.endIndex {
             let paragraph = paragraphs[index]
             guard depth < paragraph.containers.count else {
-                blocks.append(.paragraph(paragraph.inlines))
+                blocks.append(paragraph.headingLevel.map { .heading(level: $0, paragraph.inlines) } ?? .paragraph(paragraph.inlines))
                 index += 1
                 continue
             }
@@ -38,8 +39,8 @@ enum BlockTree {
             switch container {
             case .quote:
                 blocks.append(.quote(build(group, depth: depth + 1)))
-            case .codeBlock:
-                blocks.append(.codeBlock(lines: group.map(\.plainText)))
+            case .codeBlock(let language):
+                blocks.append(.codeBlock(language: language, lines: group.map(\.plainText)))
             case .list(let style, let start):
                 var items: [ArraySlice<Paragraph>] = []
                 var itemStart = group.startIndex
