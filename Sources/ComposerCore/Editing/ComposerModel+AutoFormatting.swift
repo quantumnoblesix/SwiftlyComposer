@@ -22,9 +22,13 @@ public struct AutoFormatting: OptionSet, Hashable, Sendable {
     public static let strikethrough = AutoFormatting(rawValue: 1 << 6)
     /// Text between single backticks becomes inline code.
     public static let inlineCode = AutoFormatting(rawValue: 1 << 7)
+    /// `# ` to `###### ` at the start of a line turns it into a heading of that level.
+    public static let heading = AutoFormatting(rawValue: 1 << 8)
+    /// `||text||` becomes a spoiler.
+    public static let spoiler = AutoFormatting(rawValue: 1 << 9)
 
-    public static let blocks: AutoFormatting = [.bulletList, .orderedList, .quote, .codeBlock]
-    public static let inline: AutoFormatting = [.bold, .italic, .strikethrough, .inlineCode]
+    public static let blocks: AutoFormatting = [.bulletList, .orderedList, .quote, .codeBlock, .heading]
+    public static let inline: AutoFormatting = [.bold, .italic, .strikethrough, .inlineCode, .spoiler]
     public static let all: AutoFormatting = [.blocks, .inline]
 }
 
@@ -43,13 +47,14 @@ extension ComposerModel {
         if character == " ", let update = autoFormatBlock(paragraphIndex: paragraphIndex, paragraphStart: paragraphStart, local: local) {
             return update
         }
-        if "*_~`".contains(character) {
+        if "*_~`|".contains(character) {
             return autoFormatInline(closing: character, paragraphIndex: paragraphIndex, paragraphStart: paragraphStart, local: local)
         }
         return nil
     }
 
-    /// `- `, `1. `, `> ` typed at the very start of a paragraph.
+    /// `- `, `1. `, `> `, `# ` typed at the very start of a paragraph. In a heading only
+    /// `# ` counts, to change its level: "1. Introduction" is a common heading.
     private mutating func autoFormatBlock(paragraphIndex: Int, paragraphStart: Int, local: Int) -> ComposerUpdate? {
         let paragraph = document.paragraphs[paragraphIndex]
         let prefix = paragraph.inlines.slice(from: 0, to: local)
@@ -57,6 +62,14 @@ extension ComposerModel {
         let typed = prefix.renderedText
         guard typed.hasSuffix(" ") else { return nil }
         let marker = typed.dropLast()
+
+        let level = marker.count
+        if (1...6).contains(level), marker.allSatisfy({ $0 == "#" }), autoFormatting.contains(.heading), paragraph.headingLevel != level {
+            return applyBlockShortcut(paragraphIndex: paragraphIndex, paragraphStart: paragraphStart, local: local) {
+                $0.headingLevel = level
+            }
+        }
+        guard paragraph.headingLevel == nil else { return nil }
 
         var container: BlockContainer?
         if ["-", "*", "+"].contains(marker), autoFormatting.contains(.bulletList), paragraph.listStyle == nil {
@@ -70,25 +83,33 @@ extension ComposerModel {
             container = .quote
         }
         guard let container else { return nil }
+        return applyBlockShortcut(paragraphIndex: paragraphIndex, paragraphStart: paragraphStart, local: local) {
+            $0.containers.insert(container, at: container == .quote ? 0 : $0.containers.count)
+        }
+    }
 
+    /// Removes the marker before the cursor and changes its paragraph, as one undo step.
+    private mutating func applyBlockShortcut(
+        paragraphIndex: Int,
+        paragraphStart: Int,
+        local: Int,
+        _ change: (inout Paragraph) -> Void
+    ) -> ComposerUpdate {
         history.willEdit(.other, from: snapshot)
         removeText(in: TextRange(start: paragraphStart, end: paragraphStart + local))
-        if container == .quote {
-            document.paragraphs[paragraphIndex].containers.insert(.quote, at: 0)
-        } else {
-            document.paragraphs[paragraphIndex].containers.append(container)
-        }
+        change(&document.paragraphs[paragraphIndex])
         selection = .cursor(paragraphStart)
         history.didEdit(.other, cursor: selection.start)
         return makeUpdate(.replaceAll(document, selection: selection))
     }
 
-    /// `**bold**`, `*italic*`, `~~strike~~`, `` `code` `` closed by the character just typed.
+    /// `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, `||spoiler||` closed by the character just typed.
     private mutating func autoFormatInline(closing character: Character, paragraphIndex: Int, paragraphStart: Int, local: Int) -> ComposerUpdate? {
         let candidates: [(marker: String, format: InlineFormat, option: AutoFormatting)] = switch character {
         case "*": [("**", .bold, .bold), ("*", .italic, .italic)]
         case "_": [("__", .bold, .bold), ("_", .italic, .italic)]
         case "~": [("~~", .strikethrough, .strikethrough)]
+        case "|": [("||", .spoiler, .spoiler)]
         default: [("`", .inlineCode, .inlineCode)]
         }
 
@@ -124,7 +145,9 @@ extension ComposerModel {
                 // Like CommonMark: no space just inside the markers, no word character
                 // just before the opener, and a single marker isn't half of a double one.
                 if content.first!.isWhitespace || content.last!.isWhitespace { continue }
-                if content.contains(Inline.lineBreakCharacter) || content.contains(Inline.attachmentCharacter) { continue }
+                if content.contains(Inline.lineBreakCharacter) { continue }
+                // Of the formats, mentions and custom emoji can only have a spoiler.
+                if format != .spoiler, content.contains(Inline.attachmentCharacter) { continue }
                 if opener > 0, characters[opener - 1].isLetter || characters[opener - 1].isNumber { continue }
                 if width == 1, opener > 0, characters[opener - 1] == character { continue }
                 if width == 1, content.first == character { continue }
@@ -177,7 +200,7 @@ extension ComposerModel {
         let index = document.paragraphIndex(containing: selection.start)
         let paragraph = document.paragraphs[index]
         let start = document.startOffset(ofParagraph: index)
-        guard !paragraph.isCodeBlock, selection.start == start + paragraph.length,
+        guard !paragraph.isCodeBlock, paragraph.headingLevel == nil, selection.start == start + paragraph.length,
               paragraph.inlines.allSatisfy({ $0.style == .plain }) else { return false }
         let text = paragraph.renderedText
         guard text.hasPrefix("```"),

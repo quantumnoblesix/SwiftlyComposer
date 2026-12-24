@@ -5,12 +5,21 @@ public enum ComposerAction: String, CaseIterable, Hashable, Sendable {
     case underline
     case strikethrough
     case inlineCode
+    case spoiler
     case orderedList
     case unorderedList
     case indent
     case unindent
     case quote
     case codeBlock
+    /// Turns paragraphs into headings of a level, or back into normal paragraphs.
+    /// See also ``heading(level:)``.
+    case heading1
+    case heading2
+    case heading3
+    case heading4
+    case heading5
+    case heading6
     /// Reflects ``LinkAction``: reversed inside a link, disabled where links
     /// are not allowed. Applying it does nothing; use ``ComposerModel/setLink(_:)``.
     case link
@@ -25,8 +34,22 @@ public enum ComposerAction: String, CaseIterable, Hashable, Sendable {
         case .underline: .underline
         case .strikethrough: .strikethrough
         case .inlineCode: .inlineCode
+        case .spoiler: .spoiler
         default: nil
         }
+    }
+
+    private static let headings: [ComposerAction] = [.heading1, .heading2, .heading3, .heading4, .heading5, .heading6]
+
+    /// The action that toggles a heading of `level`, from 1 to 6. Other values
+    /// are moved into that range.
+    public static func heading(level: Int) -> ComposerAction {
+        headings[min(max(level, 1), 6) - 1]
+    }
+
+    /// The heading level the action toggles, if it is a heading action.
+    public var headingLevel: Int? {
+        Self.headings.firstIndex(of: self).map { $0 + 1 }
     }
 }
 
@@ -68,7 +91,7 @@ public enum LinkAction: Hashable, Sendable {
     case create
     /// The selection touches a link to `url`: offer to edit or remove it.
     case edit(url: String)
-    /// Links can't be added here (code, or a selection containing a mention).
+    /// Links can't be added here (code, or a selection containing a mention or a custom emoji).
     case disabled
 }
 

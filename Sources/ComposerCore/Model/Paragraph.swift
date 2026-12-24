@@ -44,13 +44,28 @@ public enum BlockContainer: Hashable, Sendable {
 /// numbered item. Consecutive paragraphs with matching containers belong to
 /// the same block, so each paragraph of a code block is one line of code and
 /// each list paragraph is one list item.
+///
+/// A paragraph can also be a heading, inside a quote or a list item too. Every
+/// heading is a block of its own, so its level is a property of the paragraph.
 public struct Paragraph: Hashable, Sendable {
-    public var containers: [BlockContainer]
+    public var containers: [BlockContainer] {
+        didSet { if isCodeBlock { headingLevel = nil } }
+    }
+    /// The level of a heading, from 1 to 6, or `nil` for a normal paragraph. Other
+    /// values are moved into that range, and a line of a code block stays `nil`.
+    public var headingLevel: Int? {
+        didSet { headingLevel = Self.usableHeadingLevel(headingLevel, in: containers) }
+    }
     public internal(set) var inlines: [Inline]
 
-    public init(containers: [BlockContainer] = [], inlines: [Inline] = []) {
+    public init(containers: [BlockContainer] = [], headingLevel: Int? = nil, inlines: [Inline] = []) {
         self.containers = containers
+        self.headingLevel = Self.usableHeadingLevel(headingLevel, in: containers)
         self.inlines = inlines.removingAttachmentCharacters().normalized()
+    }
+
+    private static func usableHeadingLevel(_ level: Int?, in containers: [BlockContainer]) -> Int? {
+        containers.last?.isCodeBlock == true ? nil : level.map { min(max($0, 1), 6) }
     }
 
     /// The length in UTF-16 code units.
@@ -93,7 +108,7 @@ public struct Paragraph: Hashable, Sendable {
     }
 
     /// Converts the paragraph into code lines: formatting and links are
-    /// dropped, mentions become their display text, and line breaks start new lines.
+    /// dropped, mentions and custom emoji become text, and line breaks start new lines.
     /// The lines belong to `codeBlock`, or else to the code block the paragraph is
     /// already in, or else to one without a language.
     func convertedToCodeLines(in codeBlock: BlockContainer? = nil) -> [Paragraph] {
@@ -103,7 +118,7 @@ public struct Paragraph: Hashable, Sendable {
         for inline in inlines {
             switch inline {
             case .text(let string, _): lines[lines.count - 1] += string
-            case .mention(let mention): lines[lines.count - 1] += mention.displayText
+            case .mention, .customEmoji: lines[lines.count - 1] += inline.plainText
             case .lineBreak: lines.append("")
             }
         }
@@ -119,11 +134,7 @@ public struct Paragraph: Hashable, Sendable {
             let length = inline.length
             if offset >= position + length {
                 position += length
-                if case .mention(let mention) = inline {
-                    converted += mention.displayText.utf16.count
-                } else {
-                    converted += length
-                }
+                converted += inline.plainText.utf16.count
             } else {
                 converted += offset - position
                 break
