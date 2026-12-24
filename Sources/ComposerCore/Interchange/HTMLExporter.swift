@@ -54,7 +54,9 @@ enum HTMLExporter {
             case .codeBlock(let language, let lines):
                 let classAttribute = language.flatMap(BlockContainer.usableCodeLanguage)
                     .map { " class=\"language-\(escapeAttribute($0))\"" } ?? ""
-                html += "<pre><code\(classAttribute)>\(escapeText(lines.joined(separator: "\n")))</code></pre>"
+                // A final newline ends the last line, so an empty last line needs one of its own.
+                let end = lines.count > 1 && lines.last?.isEmpty == true ? "\n" : ""
+                html += "<pre><code\(classAttribute)>\(escapeText(lines.joined(separator: "\n")))\(end)</code></pre>"
             }
             previousWasParagraph = false
         }

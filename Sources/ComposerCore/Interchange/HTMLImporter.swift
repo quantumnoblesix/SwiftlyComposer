@@ -219,7 +219,6 @@ struct HTMLImporter {
         case .preformatted:
             var text = preformattedText ?? ""
             preformattedText = nil
-            if text.hasPrefix("\n") { text.removeFirst() }
             if text.hasSuffix("\n") { text.removeLast() }
             let codeBlock = BlockContainer.codeBlock(language: codeLanguage ?? preLanguage)
             for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
@@ -249,8 +248,10 @@ struct HTMLImporter {
     private mutating func appendText(_ text: String) {
         guard skippedDepth == 0 else { return }
         let text = text.removingAttachmentCharacters()
-        if preformattedText != nil {
-            preformattedText? += text
+        if let preformatted = preformattedText {
+            // Like in a browser, a newline right after `<pre>` is not content.
+            let followsPre = preformatted.isEmpty && frames.last?.name == "pre"
+            preformattedText = preformatted + (followsPre && text.hasPrefix("\n") ? String(text.dropFirst()) : text)
             return
         }
         if mention != nil {

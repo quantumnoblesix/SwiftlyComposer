@@ -199,6 +199,7 @@ public struct ComposerModel: Sendable {
         let before = snapshot
         if !selection.isEmpty {
             removeText(in: selection)
+            normalizeCodeBlocks()
             selection = .cursor(selection.start)
         }
         if !autoFormatCodeFence(), !leaveBlockFromEmptyParagraph() {
