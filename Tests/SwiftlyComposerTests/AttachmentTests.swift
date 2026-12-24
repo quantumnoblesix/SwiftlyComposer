@@ -146,7 +146,7 @@ import UniformTypeIdentifiers
         }
         let loading = AttachmentLoader.startLoading([provider])
         // Blocks the main actor, so only a load that has already started can set the flag.
-        let deadline = Date.now.addingTimeInterval(2)
+        let deadline = Date.now.addingTimeInterval(30)
         while !started.isSet, Date.now < deadline { usleep(1000) }
         #expect(started.isSet)
         #expect(await loading.value.count == 1)

@@ -24,12 +24,6 @@ import UniformTypeIdentifiers
         return window
     }
 
-    private func wait(until condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(condition())
-    }
-
     private func pdf() throws -> ComposerAttachment {
         let url = try AttachmentLoader.newTemporaryURL(named: "plan.pdf")
         try Data("%PDF-1.4".utf8).write(to: url)
@@ -57,7 +51,7 @@ import UniformTypeIdentifiers
         #expect(!composer.canSend, "still loading, also with text")
         composer.send()
         #expect(outbox.sent.isEmpty)
-        try await wait { !queue.isLoading }
+        try await waitUntil { !queue.isLoading }
         #expect(composer.canSend)
         composer.send()
         guard case .attachments(let files, let caption, _, let mode) = try #require(outbox.sent.first).message else {
@@ -78,7 +72,7 @@ import UniformTypeIdentifiers
         let outbox = Outbox()
         let (composer, queue) = composerWithQueue(outbox)
         queue.add(try pdf())
-        try await wait { !queue.isLoading }
+        try await waitUntil { !queue.isLoading }
         composer.textView.insertText("  ")
         composer.send()
         guard case .attachments(_, let caption, _, _) = try #require(outbox.sent.first).message else { return }
@@ -89,7 +83,7 @@ import UniformTypeIdentifiers
         let outbox = Outbox()
         let (composer, queue) = composerWithQueue(outbox)
         queue.add(files: [URL(fileURLWithPath: "/nowhere/missing.pdf")])
-        try await wait { queue.hasFailures }
+        try await waitUntil { queue.hasFailures }
         #expect(!composer.canSend)
         composer.textView.insertText("hi")
         composer.send()
@@ -105,7 +99,7 @@ import UniformTypeIdentifiers
         let bar = ComposerBar(viewModel: composer) { _ in }
         #expect(bar.visibleActions.map(\.id).contains("photoLibrary"))
         queue.add(try pdf())
-        try await wait { !queue.isLoading }
+        try await waitUntil { !queue.isLoading }
         #expect(bar.showsTray)
         composer.startEditing(ComposerEdit(id: "$2"), html: "old")
         #expect(!bar.showsTray)
@@ -137,7 +131,7 @@ import UniformTypeIdentifiers
         let png = try #require(UIImage(systemName: "star")?.pngData())
         bar.attachmentReceiver?([NSItemProvider(item: png as NSData, typeIdentifier: UTType.png.identifier)])
         #expect(queue.items.map(\.kind) == [.image])
-        try await wait { !queue.isLoading }
+        try await waitUntil { !queue.isLoading }
         #expect(received == 0)
     }
 
@@ -179,7 +173,7 @@ import UniformTypeIdentifiers
         composer.onSendVoiceMessageWithDelivery = { _, _, delivery in deliveries.append(delivery) }
         #expect(composer.canDeliver)
         await composer.stopAndSendVoiceRecording(ComposerDelivery(isSilent: true))
-        try await wait { composer.voiceState == .idle }
+        try await waitUntil { composer.voiceState == .idle }
         #expect(deliveries == [ComposerDelivery(isSilent: true)])
     }
 
@@ -196,7 +190,7 @@ import UniformTypeIdentifiers
         composer.textView.insertText("see https://example.org/a")
         #expect(composer.linkPreviews.state == .hidden)
         composer.linkPreviewProvider = TitleProvider()
-        try await wait { composer.linkPreviews.preview != nil }
+        try await waitUntil { composer.linkPreviews.preview != nil }
         composer.send()
         #expect(outbox.sent.first?.details.linkPreview?.url.absoluteString == "https://example.org/a")
         #expect(composer.linkPreviews.state == .hidden)
@@ -222,7 +216,7 @@ import UniformTypeIdentifiers
         let window = show(bar)
         defer { window.isHidden = true }
         composer.textView.insertText("@al")
-        try await wait { composer.sync.suggestionNavigator.items.count == 2 }
+        try await waitUntil { composer.sync.suggestionNavigator.items.count == 2 }
         composer.sync.moveSuggestionHighlight(by: 1)
         composer.textView.insertText("\n")
         #expect(outbox.sent.isEmpty)
@@ -240,7 +234,7 @@ import UniformTypeIdentifiers
             window.rootViewController = nil
         }
         // UIKit lets go of a closed window in its own time.
-        try await wait { released == nil }
+        try await waitUntil { released == nil }
     }
 
     // MARK: Transcription
@@ -262,7 +256,7 @@ import UniformTypeIdentifiers
         await composer.stopVoiceRecording()
         composer.transcribeVoiceRecording()
         #expect(composer.voiceTranscription == .transcribing)
-        try await wait { composer.voiceTranscription == .finished("hello there") }
+        try await waitUntil { composer.voiceTranscription == .finished("hello there") }
         composer.send()
         #expect(transcripts == ["hello there"])
         #expect(composer.voiceTranscription == .none)
@@ -277,7 +271,7 @@ import UniformTypeIdentifiers
         await composer.startVoiceRecording()
         await composer.pauseVoiceRecording()
         composer.transcribeVoiceRecording()
-        try await wait { composer.voiceTranscription == .failed(.noSpeech) }
+        try await waitUntil { composer.voiceTranscription == .failed(.noSpeech) }
         await composer.resumeVoiceRecording()
         #expect(composer.voiceTranscription == .none)
         composer.deleteVoiceRecording()
