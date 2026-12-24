@@ -3,7 +3,7 @@
 All notable changes to this project are documented here. The project follows
 [Semantic Versioning](https://semver.org); while the version is 0.x, minor versions may change the API.
 
-## Unreleased
+## 0.3.0 — 2026-12-25
 
 ### Replies, edits and drafts
 - `ComposerDraft` remembers the reply or edit it belongs to, and what an edit set aside. Drafts saved by earlier versions still load.
@@ -19,7 +19,6 @@ All notable changes to this project are documented here. The project follows
 - The reply banner stays visible while recording hands-free, and replying to another message keeps the recording.
 - `allowsMentions` turns mentions off; `onContentChange` reports every change; ⌘Return sends.
 - `characterCount` and `isOverCharacterLimit` on `ComposerViewModel`.
-
 - Reduce Motion: the bar and voice controls fade in place instead of springing, sliding and morphing.
 - Toolbar buttons are 44 points and follow Dynamic Type, with the large content viewer; `formattingActions(_:)` chooses them.
 
