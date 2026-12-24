@@ -146,9 +146,10 @@ public struct ComposerModel: Sendable {
 
     /// Deletes the selection, or the character before the cursor.
     ///
-    /// At the start of a paragraph: a heading becomes a normal paragraph, a list item leaves its innermost list
-    /// (outdenting a nested item), the first paragraph of a quote or code block
-    /// leaves that block, and any other paragraph joins the one before it.
+    /// At the start of a paragraph: a heading becomes a normal paragraph, a list
+    /// item leaves its innermost list (outdenting a nested item), the first
+    /// paragraph of a quote or code block leaves that block, and any other
+    /// paragraph joins the one before it.
     @discardableResult
     public mutating func backspace() -> ComposerUpdate {
         guard selection.isEmpty else { return replaceText(in: selection, with: "") }
