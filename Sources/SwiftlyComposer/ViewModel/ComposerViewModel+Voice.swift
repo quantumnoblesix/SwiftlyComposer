@@ -38,23 +38,31 @@ extension ComposerViewModel {
     }
 
     /// Pauses so the recording so far can be listened to; stops instead when
-    /// the recorder can't pause.
+    /// the recorder can't pause. Happens by itself when a phone call interrupts
+    /// recording or the app enters the background.
     public func pauseVoiceRecording() async {
-        guard let voiceRecorder, voiceState == .recording else { return }
+        guard let voiceRecorder, voiceState == .recording, !isFinishingVoiceRecording else { return }
+        // No finger holds the recording from here on, also after resuming.
+        isVoiceRecordingLocked = true
+        isVoiceHoldShown = false
         guard voiceRecorder.supportsPausing else {
             await stopVoiceRecording()
             return
         }
-        voiceTicker?.cancel()
+        let ticker = voiceTicker
+        ticker?.cancel()
         voiceCancelProgress = 0
         voiceLockProgress = 0
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         do {
-            let message = try await voiceRecorder.pause()
+            let message = try await withBackgroundTime("Pausing a voice message") { try await voiceRecorder.pause() }
+            guard isCurrent(ticker, .recording, discarding: message) else { return }
             voicePlayer.load(message.fileURL)
             voiceState = .paused(message)
         } catch {
+            guard isCurrent(ticker, .recording) else { return }
             report(error)
+            if keepUnjoinedRecording(error) { return }
             voiceRecorder.cancel()
             resetVoiceRecording()
         }
@@ -77,23 +85,28 @@ extension ComposerViewModel {
 
     /// Stops recording and shows the finished message, which can't be continued.
     public func stopVoiceRecording() async {
-        guard let voiceRecorder else { return }
-        switch voiceState {
+        guard let voiceRecorder, !isFinishingVoiceRecording else { return }
+        let state = voiceState
+        switch state {
         case .recording, .paused: break
         case .idle, .preview: return
         }
-        voiceTicker?.cancel()
+        let ticker = voiceTicker
+        ticker?.cancel()
         voiceCancelProgress = 0
         voiceLockProgress = 0
         voicePlayer.stop()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         do {
-            let message = try await voiceRecorder.stop()
+            let message = try await withBackgroundTime("Finishing a voice message") { try await voiceRecorder.stop() }
+            guard isCurrent(ticker, state, discarding: message) else { return }
             voicePlayer.load(message.fileURL)
             isVoiceRecordingLocked = false
             voiceState = .preview(message)
         } catch {
+            guard isCurrent(ticker, state) else { return }
             report(error)
+            if keepUnjoinedRecording(error) { return }
             resetVoiceRecording()
         }
     }
@@ -109,6 +122,13 @@ extension ComposerViewModel {
         case .idle:
             break
         }
+    }
+
+    /// Sends the held recording when the finger lifts, unless it was locked,
+    /// paused or stopped meanwhile.
+    func sendHeldVoiceRecording() async {
+        guard voiceState == .recording, !isVoiceRecordingLocked else { return }
+        await stopAndSendVoiceRecording()
     }
 
     /// Cancels the recording or deletes the recorded message.
@@ -141,27 +161,63 @@ extension ComposerViewModel {
 
     // MARK: - Private
 
+    /// Follows the recording until it is paused, stopped or deleted, and pauses
+    /// it when it is interrupted.
     private func startSampling() {
         voiceTicker?.cancel()
+        let interruptions = VoiceInterruptionObserver { [weak self] in
+            await self?.pauseVoiceRecording()
+        }
         voiceTicker = Task { [weak self] in
-            while !Task.isCancelled {
+            // Observes for as long as this task runs.
+            defer { withExtendedLifetime(interruptions) {} }
+            while true {
                 try? await Task.sleep(for: .milliseconds(50))
-                await self?.sampleRecording()
+                guard !Task.isCancelled, let self else { return }
+                self.sampleRecording()
             }
         }
     }
 
-    private func sampleRecording() async {
+    private func sampleRecording() {
         guard let voiceRecorder, voiceState == .recording else { return }
         voiceElapsed = voiceRecorder.currentTime
         voiceLevels.append(voiceRecorder.sampleLevel())
         if voiceLevels.count > 400 { voiceLevels.removeFirst(voiceLevels.count - 400) }
         if voiceElapsed >= maximumVoiceMessageDuration {
-            await stopVoiceRecording()
+            // In its own task: stopping cancels the one that samples, which would fail joining the audio.
+            Task { await stopVoiceRecording() }
         }
     }
 
+    /// Whether the recorder is already pausing or stopping. A phone call that also
+    /// sends the app to the background interrupts twice.
+    private var isFinishingVoiceRecording: Bool {
+        voiceState == .recording && voiceTicker?.isCancelled == true
+    }
+
+    /// Whether the recording is still as it was when the recorder was asked to pause
+    /// or stop. If it was deleted meanwhile, `message` is deleted, too.
+    private func isCurrent(_ ticker: Task<Void, Never>?, _ state: VoiceRecordingState, discarding message: VoiceMessage? = nil) -> Bool {
+        guard voiceTicker == ticker else {
+            if let message { try? FileManager.default.removeItem(at: message.fileURL) }
+            return false
+        }
+        return voiceState == state
+    }
+
+    /// Stays paused when the recorder still has the audio but couldn't join it,
+    /// so sending can be tried again.
+    private func keepUnjoinedRecording(_ error: any Error) -> Bool {
+        guard let error = error as? UnjoinedRecordingError else { return false }
+        voicePlayer.load(error.message.fileURL)
+        isVoiceRecordingLocked = true
+        voiceState = .paused(error.message)
+        return true
+    }
+
     private func resetVoiceRecording() {
+        voiceTicker = nil
         isVoiceRecordingLocked = false
         isVoiceHoldShown = false
         voiceCancelProgress = 0

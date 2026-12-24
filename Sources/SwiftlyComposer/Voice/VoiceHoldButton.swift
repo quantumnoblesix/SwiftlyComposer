@@ -94,6 +94,13 @@ struct VoiceHoldButton: View {
                     begin()
                 }
                 guard isHolding else { return }
+                guard !viewModel.isVoiceRecordingHandsFree else {
+                    // Paused by a phone call under the finger: sliding must not delete it.
+                    isHolding = false
+                    isDragFinished = true
+                    translation = .zero
+                    return
+                }
                 translation = value.translation
                 // Sliding before the tap time is up is a hold, too.
                 if !viewModel.isVoiceHoldShown, hypot(value.translation.width, value.translation.height) > 12 {
@@ -114,6 +121,8 @@ struct VoiceHoldButton: View {
                 translation = .zero
                 let wasShown = viewModel.isVoiceHoldShown
                 hideHold()
+                // Paused by a phone call, or stopped at the maximum duration: nothing is held any more.
+                guard !viewModel.isVoiceRecordingHandsFree else { return }
                 if !wasShown, Date.now.timeIntervalSince(startedAt) < Self.tapDuration {
                     // A tap: keep recording hands-free.
                     if viewModel.voiceState == .recording {
@@ -122,7 +131,7 @@ struct VoiceHoldButton: View {
                         locksWhenStarted = true
                     }
                 } else {
-                    Task { await viewModel.stopAndSendVoiceRecording() }
+                    Task { await viewModel.sendHeldVoiceRecording() }
                 }
             }
     }
@@ -143,7 +152,7 @@ struct VoiceHoldButton: View {
         translation = .zero
         holdTimer = Task {
             try? await Task.sleep(for: .seconds(Self.tapDuration))
-            if !Task.isCancelled, isHolding { viewModel.isVoiceHoldShown = true }
+            if !Task.isCancelled, isHolding, !viewModel.isVoiceRecordingHandsFree { viewModel.isVoiceHoldShown = true }
         }
         Task {
             await viewModel.startVoiceRecording()
