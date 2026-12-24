@@ -19,14 +19,15 @@ public struct ComposerReplyBanner: View {
                 .fill(theme.accentStyle)
                 .frame(width: 3)
             VStack(alignment: .leading, spacing: 2) {
-                Text(String(format: reply.isThreaded ? theme.strings.replyingInThread : theme.strings.replyingTo, reply.senderName))
+                Text(String(format: reply.isThreaded ? theme.strings.replyingInThread : theme.strings.replyingTo, placeholder(for: reply.senderName, length: 8)))
                     .font(theme.fonts.bannerTitle)
                     .lineLimit(1)
-                Text(reply.preview)
+                Text(placeholder(for: reply.preview, length: 24))
                     .font(theme.fonts.bannerBody)
                     .foregroundStyle(theme.colors.secondaryText)
                     .lineLimit(2)
             }
+            .redacted(reason: reply.isLoading ? .placeholder : [])
             Spacer(minLength: 0)
             ComposerBannerCloseButton(theme: theme, action: onClose)
         }
@@ -35,22 +36,37 @@ public struct ComposerReplyBanner: View {
         .background(theme.colors.bannerBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .combine)
     }
+
+    /// Something for the redacted banner to draw while the message is loading.
+    private func placeholder(for text: String, length: Int) -> String {
+        reply.isLoading && text.isEmpty ? String(repeating: "–", count: length) : text
+    }
 }
 
 /// The banner above the text while editing a message.
 public struct ComposerEditBanner: View {
     private let theme: ComposerTheme
+    private let kind: ComposerEdit.Kind
     private let onClose: () -> Void
 
-    public init(theme: ComposerTheme, onClose: @escaping () -> Void) {
+    public init(theme: ComposerTheme, kind: ComposerEdit.Kind = .message, onClose: @escaping () -> Void) {
         self.theme = theme
+        self.kind = kind
         self.onClose = onClose
+    }
+
+    private var title: String {
+        switch kind {
+        case .message: theme.strings.editing
+        case .addCaption: theme.strings.addingCaption
+        case .editCaption: theme.strings.editingCaption
+        }
     }
 
     public var body: some View {
         HStack(spacing: 6) {
             theme.icons.edit
-            Text(theme.strings.editing)
+            Text(title)
             Spacer(minLength: 0)
             ComposerBannerCloseButton(theme: theme, action: onClose)
         }

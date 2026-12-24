@@ -5,6 +5,9 @@
 /// - The **message** flavor is what a Matrix `formatted_body` carries:
 ///   top-level paragraphs are joined with `<br />`, mentions become plain
 ///   permalinks, and `@room` is plain text.
+///
+/// Both write headings as `<h1>` to `<h6>`, spoilers as `<span data-mx-spoiler>`
+/// and custom emoji as `<img data-mx-emoticon>`.
 enum HTMLExporter {
     enum Flavor {
         case editor
@@ -41,6 +44,8 @@ enum HTMLExporter {
                 }
                 previousWasParagraph = true
                 continue
+            case .heading(let level, let inlines):
+                html += "<h\(level)>\(inlineHTML(inlines, flavor: flavor))</h\(level)>"
             case .quote(let children):
                 html += "<blockquote>\(render(children, context: .quote, flavor: flavor))</blockquote>"
             case .list(let style, let start, let items):
@@ -51,8 +56,12 @@ enum HTMLExporter {
                     html += "<li>\(render(item, context: .listItem, flavor: flavor))</li>"
                 }
                 html += "</\(tag)>"
-            case .codeBlock(let lines):
-                html += "<pre><code>\(escapeText(lines.joined(separator: "\n")))</code></pre>"
+            case .codeBlock(let language, let lines):
+                let classAttribute = language.flatMap(BlockContainer.usableCodeLanguage)
+                    .map { " class=\"language-\(escapeAttribute($0))\"" } ?? ""
+                // A final newline ends the last line, so an empty last line needs one of its own.
+                let end = lines.count > 1 && lines.last?.isEmpty == true ? "\n" : ""
+                html += "<pre><code\(classAttribute)>\(escapeText(lines.joined(separator: "\n")))\(end)</code></pre>"
             }
             previousWasParagraph = false
         }
@@ -62,11 +71,24 @@ enum HTMLExporter {
     // MARK: - Inline content
 
     private enum Tag: Equatable {
+        case spoiler(Spoiler)
         case link(String)
         case format(InlineFormat)
 
+        /// The tags around an inline, outermost first. The spoiler comes first so that
+        /// a link or a change of format inside it doesn't split it into several.
+        static func tags(for inline: Inline) -> [Tag] {
+            var tags: [Tag] = inline.spoiler.map { [.spoiler($0)] } ?? []
+            if let style = inline.style {
+                if let link = style.link { tags.append(.link(link)) }
+                tags += style.formats.subtracting([.spoiler]).sorted().map(Tag.format)
+            }
+            return tags
+        }
+
         var open: String {
             switch self {
+            case .spoiler(let spoiler): HTMLExporter.spoilerTag(spoiler)
             case .link(let url): "<a href=\"\(HTMLExporter.escapeAttribute(url))\">"
             case .format(let format): "<\(HTMLExporter.tagName(for: format))>"
             }
@@ -74,6 +96,7 @@ enum HTMLExporter {
 
         var close: String {
             switch self {
+            case .spoiler: "</span>"
             case .link: "</a>"
             case .format(let format): "</\(HTMLExporter.tagName(for: format))>"
             }
@@ -87,7 +110,19 @@ enum HTMLExporter {
         case .underline: "u"
         case .strikethrough: "del"
         case .inlineCode: "code"
+        case .spoiler: "span"
         }
+    }
+
+    static func spoilerTag(_ spoiler: Spoiler) -> String {
+        let reason = spoiler.reason.map { "=\"\(escapeAttribute($0))\"" } ?? ""
+        return "<span data-mx-spoiler\(reason)>"
+    }
+
+    static func customEmojiHTML(_ emoji: CustomEmoji) -> String {
+        let alt = escapeAttribute(emoji.plainText)
+        let title = emoji.title.map(escapeAttribute) ?? alt
+        return "<img data-mx-emoticon src=\"\(escapeAttribute(emoji.url))\" alt=\"\(alt)\" title=\"\(title)\" height=\"32\" />"
     }
 
     static func inlineHTML(_ inlines: [Inline], flavor: Flavor) -> String {
@@ -103,14 +138,17 @@ enum HTMLExporter {
 
         for inline in inlines {
             switch inline {
-            case .text(let string, let style):
-                switchTags(to: (style.link.map { [Tag.link($0)] } ?? []) + style.formats.sorted().map(Tag.format))
+            case .text(let string, _):
+                switchTags(to: Tag.tags(for: inline))
                 html += escapeText(string)
             case .lineBreak:
                 html += "<br />"
             case .mention(let mention):
-                switchTags(to: [])
+                switchTags(to: Tag.tags(for: inline))
                 html += mentionHTML(mention, flavor: flavor)
+            case .customEmoji(let emoji):
+                switchTags(to: Tag.tags(for: inline))
+                html += customEmojiHTML(emoji)
             }
         }
         switchTags(to: [])

@@ -53,6 +53,11 @@ public struct ComposerStyle {
         }
     }
     public var inlineCodeBackground: UIColor
+    /// Marks spoilers, which stay readable while they are written.
+    public var spoilerBackground: UIColor
+    /// The size of headings of level 1 to 6 as multiples of ``font``'s size. Levels
+    /// beyond the end of the list take its last value.
+    public var headingScales: [CGFloat]
     /// Use an opaque colour for backgrounds: blocks are drawn line by line.
     public var codeBlock: BlockStyle
     public var quote: BlockStyle
@@ -82,7 +87,9 @@ public struct ComposerStyle {
         listIndent: CGFloat = 24,
         listMarkerColor: UIColor = .secondaryLabel,
         mentionBackground: UIColor = .systemBlue.withAlphaComponent(0.15),
-        mentionTextColor: UIColor = .systemBlue
+        mentionTextColor: UIColor = .systemBlue,
+        spoilerBackground: UIColor = .systemPurple.withAlphaComponent(0.2),
+        headingScales: [CGFloat] = ComposerStyle.defaultHeadingScales
     ) {
         let base = font ?? .preferredFont(forTextStyle: .body)
         self.storedFont = base
@@ -99,6 +106,30 @@ public struct ComposerStyle {
         self.listMarkerColor = listMarkerColor
         self.mentionBackground = mentionBackground
         self.mentionTextColor = mentionTextColor
+        self.spoilerBackground = spoilerBackground
+        self.headingScales = headingScales
+    }
+
+    public static let defaultHeadingScales: [CGFloat] = [1.6, 1.4, 1.25, 1.15, 1.05, 1]
+
+    /// The font of headings of `level`: ``font`` in bold, scaled by ``headingScales``.
+    public func headingFont(level: Int) -> UIFont {
+        headingFont(from: font, level: level)
+    }
+
+    private func headingFont(from font: UIFont, level: Int) -> UIFont {
+        let scale = level <= headingScales.count ? headingScales[max(level, 1) - 1] : headingScales.last ?? 1
+        let traits = font.fontDescriptor.symbolicTraits.union(.traitBold)
+        return UIFont(descriptor: font.fontDescriptor.withSymbolicTraits(traits) ?? font.fontDescriptor, size: font.pointSize * scale)
+    }
+
+    /// The style of the text in a paragraph: the same with heading fonts in a heading.
+    func applied(toHeading level: Int?) -> ComposerStyle {
+        guard let level else { return self }
+        var style = self
+        style.storedFont = headingFont(from: storedFont, level: level)
+        style.storedCodeFont = headingFont(from: storedCodeFont, level: level)
+        return style
     }
 
     public static var standard: ComposerStyle { ComposerStyle() }
@@ -111,6 +142,29 @@ public struct ComposerStyle {
         if !isCodeFontCustomised { style.storedCodeFont = Self.codeFont(matching: environmentFont) }
         return style
     }
+
+    /// The style with a system text style font, such as the default body font, in its size
+    /// for the Dynamic Type setting of `traitCollection`. The font keeps the size of the
+    /// setting it was created with otherwise. Fonts of another size are left alone.
+    func compatible(with traitCollection: UITraitCollection) -> ComposerStyle {
+        guard let name = storedFont.fontDescriptor.object(forKey: .textStyle) as? String else { return self }
+        let textStyle = UIFont.TextStyle(rawValue: name)
+        let size = UIFont.preferredFont(forTextStyle: textStyle, compatibleWith: traitCollection).pointSize
+        guard size != storedFont.pointSize, Self.contentSizeCategories.contains(where: {
+            let traits = UITraitCollection(preferredContentSizeCategory: $0)
+            return UIFont.preferredFont(forTextStyle: textStyle, compatibleWith: traits).pointSize == storedFont.pointSize
+        }) else { return self }
+        var style = self
+        style.storedFont = UIFont(descriptor: storedFont.fontDescriptor, size: size)
+        if !isCodeFontCustomised { style.storedCodeFont = Self.codeFont(matching: style.storedFont) }
+        return style
+    }
+
+    private static let contentSizeCategories: [UIContentSizeCategory] = [
+        .extraSmall, .small, .medium, .large, .extraLarge, .extraExtraLarge, .extraExtraExtraLarge,
+        .accessibilityMedium, .accessibilityLarge, .accessibilityExtraLarge,
+        .accessibilityExtraExtraLarge, .accessibilityExtraExtraExtraLarge,
+    ]
 
     static func codeFont(matching font: UIFont) -> UIFont {
         .monospacedSystemFont(ofSize: font.pointSize * 0.94, weight: .regular)

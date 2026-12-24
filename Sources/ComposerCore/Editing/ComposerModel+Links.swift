@@ -7,7 +7,7 @@ extension ComposerModel {
         if paragraphs.allSatisfy(\.isCodeBlock) || activeFormats.contains(.inlineCode) {
             return .disabled
         }
-        if !selection.isEmpty, containsMention(in: selection) {
+        if !selection.isEmpty, containsAtom(in: selection) {
             return .disabled
         }
         if let link = links(touching: selection).first {
@@ -52,10 +52,14 @@ extension ComposerModel {
     /// Inserts `text` linked to `url` in place of the selection. When the
     /// selection touches a link, that whole link is replaced, so its text and
     /// URL can be edited together.
+    ///
+    /// `text` is cut to the room ``characterLimit`` leaves, but never to less
+    /// than the length of the text it replaces, so a link in content over the
+    /// limit can still be edited.
     @discardableResult
     public mutating func setLink(_ url: String, text: String) -> ComposerUpdate {
         let url = Self.normalizedLinkURL(url)
-        let text = String(text.map { $0 == "\n" || $0 == Inline.lineBreakCharacter ? " " : $0 })
+        var text = String(text.removingAttachmentCharacters().map { $0 == "\n" || $0 == Inline.lineBreakCharacter ? " " : $0 })
         guard !url.isEmpty, !text.isEmpty else { return makeUpdate(.keep) }
 
         let range: TextRange
@@ -66,6 +70,10 @@ extension ComposerModel {
             range = links(touching: selection).first?.range ?? selection
         case .create, .createWithText:
             range = selection
+        }
+        if let room = characterRoom(replacing: range) {
+            text = String(text.prefix(max(room, document.slice(range).plainText.count)))
+            guard !text.isEmpty else { return makeUpdate(.keep) }
         }
         var style = insertionStyle(for: range)
         style.link = url
@@ -144,16 +152,15 @@ extension ComposerModel {
         return result
     }
 
-    func containsMention(in range: TextRange) -> Bool {
+    /// Whether `range` contains a mention or a custom emoji.
+    func containsAtom(in range: TextRange) -> Bool {
         let first = document.location(of: range.start)
         let last = document.location(of: range.end)
         for index in first.paragraph...last.paragraph {
             let paragraph = document.paragraphs[index]
             let start = index == first.paragraph ? first.offset : 0
             let end = index == last.paragraph ? last.offset : paragraph.length
-            for case .mention in paragraph.inlines.slice(from: start, to: end) {
-                return true
-            }
+            if paragraph.inlines.slice(from: start, to: end).contains(where: \.isAtom) { return true }
         }
         return false
     }
@@ -167,6 +174,7 @@ extension ComposerModel {
 
     /// Replaces `range` with `inlines` as one undo step and puts the cursor after them.
     mutating func replace(_ range: TextRange, with inlines: [Inline]) -> ComposerUpdate {
+        let inlines = inlines.removingAttachmentCharacters()
         history.willEdit(.other, from: snapshot)
         removeText(in: range)
         insert(inlines, at: range.start)

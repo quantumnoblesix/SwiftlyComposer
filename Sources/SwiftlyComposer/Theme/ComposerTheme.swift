@@ -281,6 +281,13 @@ public struct ComposerTheme {
             .unindent: Image(systemName: "decrease.indent"),
             .quote: Image(systemName: "text.quote"),
             .codeBlock: Image(systemName: "curlybraces"),
+            .spoiler: Image(systemName: "eye.slash"),
+            .heading1: Image(systemName: "1.square"),
+            .heading2: Image(systemName: "2.square"),
+            .heading3: Image(systemName: "3.square"),
+            .heading4: Image(systemName: "4.square"),
+            .heading5: Image(systemName: "5.square"),
+            .heading6: Image(systemName: "6.square"),
             .undo: Image(systemName: "arrow.uturn.backward"),
             .redo: Image(systemName: "arrow.uturn.forward"),
         ]
@@ -338,6 +345,13 @@ public struct ComposerStrings {
     /// The microphone's accessibility hint in hold mode.
     public var holdToRecord = "Hold to record and release to send, or tap to record hands-free"
     public var editing = "Editing"
+    /// The banner's title while adding a caption to an attachment.
+    public var addingCaption = "Adding a caption"
+    /// The banner's title while editing an attachment's caption.
+    public var editingCaption = "Editing caption"
+    /// The expand handle's accessibility labels.
+    public var expand = "Expand"
+    public var collapse = "Collapse"
     /// `%@` is the name of the message's sender.
     public var replyingTo = "Replying to %@"
     /// `%@` is the name of the message's sender.
@@ -349,6 +363,9 @@ public struct ComposerStrings {
     public var linkText = "Text"
     public var save = "Save"
     public var microphoneDenied = "Allow microphone access in Settings to record voice messages."
+    public var openSettings = "Open Settings"
+    public var recordingFailed = "The voice message couldn't be recorded. Try again."
+    public var sendingVoiceFailed = "The voice message couldn't be sent. Try again."
     /// `%1$d` is the number of characters, `%2$d` the limit.
     public var characterCount = "%1$d/%2$d"
     public var formatMenu = "Format"
@@ -364,8 +381,22 @@ public struct ComposerStrings {
     public var unindent = "Unindent"
     public var quote = "Quote"
     public var codeBlock = "Code block"
+    public var spoiler = "Spoiler"
+    /// `%d` is the heading's level, from 1 to 6.
+    public var heading = "Heading %d"
     public var undo = "Undo"
     public var redo = "Redo"
+    /// Closes an alert that only informs.
+    public var ok = "OK"
+
+    /// The strings of the attachment tray.
+    public var attachments = ComposerAttachmentStrings()
+    /// The strings of the link preview card.
+    public var linkPreview = ComposerLinkPreviewStrings()
+    /// The strings of the send button's menu and the scheduling sheet.
+    public var sendOptions = ComposerSendOptionStrings()
+    /// The strings for transcribing a voice message.
+    public var transcription = VoiceTranscriptionStrings()
 
     public init() {}
 
@@ -377,6 +408,8 @@ public struct ComposerStrings {
         case .underline: underline
         case .strikethrough: strikethrough
         case .inlineCode: inlineCode
+        case .spoiler: spoiler
+        case .heading1, .heading2, .heading3, .heading4, .heading5, .heading6: String(format: heading, action.headingLevel ?? 1)
         case .link: link
         case .unorderedList: bulletedList
         case .orderedList: numberedList
@@ -390,7 +423,7 @@ public struct ComposerStrings {
     }
 
     var formatMenuTitles: FormatMenuTitles {
-        FormatMenuTitles(menu: formatMenu, bold: bold, italic: italic, underline: underline, strikethrough: strikethrough, inlineCode: inlineCode)
+        FormatMenuTitles(menu: formatMenu, bold: bold, italic: italic, underline: underline, strikethrough: strikethrough, inlineCode: inlineCode, spoiler: spoiler)
     }
 }
 

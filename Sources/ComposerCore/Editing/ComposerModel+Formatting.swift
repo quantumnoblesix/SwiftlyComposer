@@ -9,7 +9,7 @@ extension ComposerModel {
     /// The state of one action at the current selection.
     ///
     /// Inline formats are disabled in code blocks, and inline code disables the
-    /// other inline formats. Lists and quotes are disabled when the selection
+    /// other inline formats. Lists, quotes and headings are disabled when the selection
     /// touches a code block. Indent needs list items that follow an item at
     /// the same level; unindent needs nested list items.
     public func actionState(for action: ComposerAction) -> ActionState {
@@ -23,6 +23,10 @@ extension ComposerModel {
         }
 
         let touchesCode = paragraphs.contains(where: \.isCodeBlock)
+        if let level = action.headingLevel {
+            if touchesCode { return .disabled }
+            return paragraphs.allSatisfy { $0.headingLevel == level } ? .reversed : .enabled
+        }
         switch action {
         case .orderedList, .unorderedList:
             if touchesCode { return .disabled }
@@ -47,20 +51,30 @@ extension ComposerModel {
             return history.canUndo ? .enabled : .disabled
         case .redo:
             return history.canRedo ? .enabled : .disabled
-        case .bold, .italic, .underline, .strikethrough, .inlineCode:
+        case .bold, .italic, .underline, .strikethrough, .inlineCode, .spoiler,
+             .heading1, .heading2, .heading3, .heading4, .heading5, .heading6:
             return .disabled
         }
     }
 
     /// The inline formats active at the selection: at a cursor, the formats the
-    /// next typed text gets; for a range, the formats all of its text shares.
+    /// next typed text gets; for a range, the formats all of its text shares. A
+    /// spoiler must cover the range's mentions and custom emoji too.
     var activeFormats: Set<InlineFormat> {
         guard !selection.isEmpty else { return insertionStyle(for: selection).formats }
         var common: Set<InlineFormat>?
-        forEachTextStyle(in: selection) { style in
-            common = common.map { $0.intersection(style.formats) } ?? style.formats
+        var hasVisibleAtom = false
+        var hasHiddenAtom = false
+        for inline in formattedInlines(in: selection) {
+            if let style = inline.style {
+                common = common.map { $0.intersection(style.formats) } ?? style.formats
+            } else if inline.isAtom {
+                if inline.spoiler == nil { hasVisibleAtom = true } else { hasHiddenAtom = true }
+            }
         }
-        return common ?? []
+        var active = common ?? (hasHiddenAtom ? [.spoiler] : [])
+        if hasVisibleAtom { active.remove(.spoiler) }
+        return active
     }
 
     // MARK: - Inline formats
@@ -79,12 +93,16 @@ extension ComposerModel {
         }
 
         let range = selection
+        // Content added to a spoiler takes its reason, so the selection becomes one spoiler.
+        let spoiler = format == .spoiler ? formattedInlines(in: range).lazy.compactMap(\.spoiler).first : nil
         return editBlocks { document in
             document.mapTextStyles(in: range) { style in
                 if isActive {
                     style.formats.remove(format)
                 } else if format == .inlineCode {
                     style.formats = [.inlineCode]
+                } else if format == .spoiler {
+                    style.spoiler = style.spoiler ?? spoiler ?? Spoiler()
                 } else {
                     style.formats.insert(format)
                 }
@@ -92,17 +110,16 @@ extension ComposerModel {
         }
     }
 
-    private func forEachTextStyle(in range: TextRange, _ body: (TextStyle) -> Void) {
+    /// The content of `range` that can be formatted, which leaves out code blocks.
+    private func formattedInlines(in range: TextRange) -> [Inline] {
         let first = document.location(of: range.start)
         let last = document.location(of: range.end)
-        for index in first.paragraph...last.paragraph {
+        return (first.paragraph...last.paragraph).flatMap { index -> [Inline] in
             let paragraph = document.paragraphs[index]
-            guard !paragraph.isCodeBlock else { continue }
+            guard !paragraph.isCodeBlock else { return [] }
             let start = index == first.paragraph ? first.offset : 0
             let end = index == last.paragraph ? last.offset : paragraph.length
-            for inline in paragraph.inlines.slice(from: start, to: end) {
-                if let style = inline.style { body(style) }
-            }
+            return paragraph.inlines.slice(from: start, to: end)
         }
     }
 
@@ -140,8 +157,20 @@ extension ComposerModel {
         }
     }
 
+    /// Turns the selected paragraphs into headings of `level`, or back into normal
+    /// paragraphs if they all are already. Their quotes and lists stay.
+    mutating func toggleHeading(_ level: Int) -> ComposerUpdate {
+        let indices = selectedParagraphs
+        let isActive = indices.allSatisfy { document.paragraphs[$0].headingLevel == level }
+        return editBlocks { document in
+            for index in indices { document.paragraphs[index].headingLevel = isActive ? nil : level }
+        }
+    }
+
     /// Turns the selected paragraphs into code lines, or back into paragraphs.
-    /// Converting drops formatting, links and list membership, and spells out mentions.
+    /// Converting drops formatting, links, headings and list membership, and spells out
+    /// mentions and custom emoji.
+    /// Paragraphs converted together with existing code lines join their block, language included.
     mutating func toggleCodeBlock() -> ComposerUpdate {
         let indices = selectedParagraphs
         if indices.allSatisfy({ document.paragraphs[$0].isCodeBlock }) {
@@ -152,16 +181,20 @@ extension ComposerModel {
 
         let first = document.location(of: selection.start)
         let last = document.location(of: selection.end)
+        var codeBlock = document.paragraphs[indices].first(where: \.isCodeBlock)?.containers.last ?? .codeBlock()
         var paragraphs: [Paragraph] = []
         var newStart = selection.start
         var newEnd = selection.end
         var offset = 0
         for (index, paragraph) in document.paragraphs.enumerated() {
             let converts = indices.contains(index) && !paragraph.isCodeBlock
+            if indices.contains(index), paragraph.isCodeBlock, let container = paragraph.containers.last {
+                codeBlock = container
+            }
             func mapped(_ local: Int) -> Int { converts ? paragraph.codeLineOffset(for: local) : local }
             if first.paragraph == index { newStart = offset + mapped(first.offset) }
             if last.paragraph == index { newEnd = offset + mapped(last.offset) }
-            for line in converts ? paragraph.convertedToCodeLines() : [paragraph] {
+            for line in converts ? paragraph.convertedToCodeLines(in: codeBlock) : [paragraph] {
                 paragraphs.append(line)
                 offset += line.length + 1
             }
@@ -210,6 +243,7 @@ extension ComposerModel {
 
 extension Document {
     /// Applies `transform` to every text run in `range`, skipping code blocks.
+    /// Mentions and custom emoji take only the spoiler from it.
     mutating func mapTextStyles(in range: TextRange, _ transform: (inout TextStyle) -> Void) {
         let first = location(of: range.start)
         let last = location(of: range.end)

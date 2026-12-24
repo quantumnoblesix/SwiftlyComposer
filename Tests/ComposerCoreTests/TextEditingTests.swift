@@ -145,6 +145,23 @@ import Testing
         #expect(m.debugMarkup == "``` a|b")
     }
 
+    @Test func joinsKeepTheCodeBlockLanguage() {
+        var m = model("```swift a\n```swift |b")
+        m.backspace()
+        #expect(m.debugMarkup == "```swift a|b")
+        m = model("```swift a|\n<b>b</b><br><@Alice>")
+        m.delete()
+        #expect(m.debugMarkup == "```swift a|b\n```swift Alice")
+        m.apply(.undo)
+        #expect(m.debugMarkup == "```swift a|\n<b>b</b><br><@Alice>")
+    }
+
+    @Test func backspaceAtFirstLineAfterAnotherLanguageLeavesCodeBlock() {
+        var m = model("```js a\n```swift |b")
+        m.backspace()
+        #expect(m.debugMarkup == "```js a\n|b")
+    }
+
     @Test func deleteAtEndJoinsNextParagraph() {
         var m = model("a|\nb")
         m.delete()
@@ -191,6 +208,24 @@ import Testing
         #expect(m.debugMarkup == "``` code\n``` |")
         m.enter()
         #expect(m.debugMarkup == "``` code\n|")
+    }
+
+    @Test func codeBlockKeepsItsLanguage() {
+        var m = model("```swift a|b")
+        m.enter()
+        #expect(m.debugMarkup == "```swift a\n```swift |b")
+        m.apply(.undo)
+        #expect(m.debugMarkup == "```swift a|b")
+        m.apply(.redo)
+        #expect(m.debugMarkup == "```swift a\n```swift |b")
+    }
+
+    @Test func replacingFromCodeIntoFormattedTextKeepsCodePlain() {
+        var m = model("```swift a{b\nc<b>}|d</b><br><@Alice>")
+        m.enter()
+        #expect(m.debugMarkup == "```swift a\n```swift |d\n```swift Alice")
+        m.apply(.undo)
+        #expect(m.debugMarkup == "```swift a{b\nc<b>}|d</b><br><@Alice>")
     }
 
     @Test func emptyQuoteParagraphLeavesQuote() {

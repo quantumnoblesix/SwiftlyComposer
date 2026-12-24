@@ -38,6 +38,8 @@ var body: some View {
 - ``ComposerReply``
 - ``ComposerEdit``
 - ``ComposerDraft``
+- ``ComposerSendDetails``
+- ``ComposerDelivery``
 - ``ReturnKeyBehavior``
 
 ### Bar components
@@ -54,8 +56,28 @@ var body: some View {
 - ``ComposerFieldButton``
 - ``ComposerCircleButton``
 - ``ComposerLeadingButton``
+- ``ComposerExpandHandleVisibility``
 - ``ComposerAttachmentAction``
 - ``ComposerAttachment``
+- ``ComposerSendOption``
+- ``ComposerSendMenu``
+- ``ComposerScheduleSheet``
+- ``ComposerSchedulePreset``
+
+### Attachments
+
+- ``ComposerAttachmentQueue``
+- ``ComposerAttachmentTray``
+- ``ComposerAttachmentRefusal``
+- ``ComposerInsertedImage``
+
+### Link previews
+
+- ``ComposerLinkPreview``
+- ``ComposerLinkPreviewProvider``
+- ``SystemLinkPreviewProvider``
+- ``ComposerLinkPreviewModel``
+- ``ComposerLinkPreviewCard``
 
 ### Voice messages
 
@@ -71,6 +93,10 @@ var body: some View {
 - ``VoiceWaveformRenderer``
 - ``VoiceWaveformRenderContext``
 - ``VoiceWaveformContext``
+- ``VoiceTranscribing``
+- ``OnDeviceVoiceTranscriber``
+- ``VoiceTranscriptionState``
+- ``VoiceTranscriptionError``
 
 ### Appearance
 
@@ -78,10 +104,16 @@ var body: some View {
 - ``ComposerSurface``
 - ``ComposerBarStyle``
 - ``ComposerStrings``
+- ``ComposerAttachmentStrings``
+- ``ComposerLinkPreviewStrings``
+- ``ComposerSendOptionStrings``
+- ``VoiceTranscriptionStrings``
 - ``ComposerStyle``
 - ``BlockStyle``
 - ``MentionRenderer``
 - ``PillMentionRenderer``
+- ``CustomEmojiRenderer``
+- ``ImageCustomEmojiRenderer``
 
 ### Input
 

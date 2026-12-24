@@ -13,7 +13,11 @@ import Testing
         "- one\n- - nested\n1. numbered|",
         "> - quoted item|",
         "``` let x = 1\n``` |",
+        "```swift let x = 1\n```swift |\n> ```c++ y",
         "first\n\nthird|",
+        "h1. Title|\n> - h6. quoted\nh7. text",
+        "a <spoiler>b <b>c</b> <@Alice></spoiler> <spoiler reason=\"a > b\">{d}|</spoiler>",
+        "<:party:> <:3 |",
     ])
     func roundTrips(markup: String) {
         #expect(model(markup).debugMarkup == markup)

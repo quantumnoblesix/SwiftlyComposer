@@ -10,12 +10,16 @@ public struct VoiceMessage: Hashable, Sendable {
     public var waveform: [Float]
     /// The MIME type of the file, e.g. `audio/mp4` or `audio/ogg`.
     public var contentType: String
+    /// The words spoken in it, if the user had it transcribed before sending; see
+    /// ``ComposerViewModel/voiceTranscriber``.
+    public var transcript: String?
 
-    public init(fileURL: URL, duration: TimeInterval, waveform: [Float], contentType: String) {
+    public init(fileURL: URL, duration: TimeInterval, waveform: [Float], contentType: String, transcript: String? = nil) {
         self.fileURL = fileURL
         self.duration = duration
         self.waveform = waveform
         self.contentType = contentType
+        self.transcript = transcript
     }
 }
 
@@ -66,6 +70,8 @@ extension VoiceMessageRecorder {
 public enum VoiceRecordingError: Error, Equatable {
     case permissionDenied
     case failed(String)
+    /// ``ComposerBar/onSendVoiceMessage(_:)-((VoiceMessage,ComposerMode)->Void)`` threw; the recording is kept to try again.
+    case sendingFailed
 }
 
 /// How the microphone button records.
@@ -105,6 +111,16 @@ public enum VoiceRecordingState: Equatable, Sendable {
     case paused(VoiceMessage)
     /// Finished (stopped, or at the maximum duration) and waiting to be sent or deleted.
     case preview(VoiceMessage)
+}
+
+/// The transcription of the recording being listened to.
+public enum VoiceTranscriptionState: Equatable, Sendable {
+    case none
+    case transcribing
+    /// Downloading the model of the language.
+    case downloading
+    case finished(String)
+    case failed(VoiceTranscriptionError)
 }
 
 enum Waveform {

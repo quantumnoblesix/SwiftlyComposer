@@ -56,7 +56,7 @@ extension Document {
     }
 
     /// Replaces every whole link that `detector` recognises with a mention
-    /// showing the link's text.
+    /// showing the link's text. If any of the text is a spoiler, the mention is one.
     mutating func convertMentionLinks(using detector: any MentionDetector) {
         for index in paragraphs.indices where !paragraphs[index].isCodeBlock {
             let inlines = paragraphs[index].inlines
@@ -70,24 +70,28 @@ extension Document {
                     continue
                 }
                 var text = ""
+                var spoiler: Spoiler?
                 while position < inlines.count, case .text(let string, let style) = inlines[position], style.link == url {
                     text += string
+                    spoiler = spoiler ?? style.spoiler
                     position += 1
                 }
-                converted.append(.mention(Mention(kind: kind, url: url, displayText: text)))
+                converted.append(.mention(Mention(kind: kind, url: url, displayText: text, spoiler: spoiler)))
             }
             paragraphs[index].inlines = converted.normalized()
         }
     }
 
     /// The content as Markdown that ``init(markdown:mentionDetector:)`` reads back, except for
-    /// empty paragraphs, which Markdown cannot express.
+    /// empty paragraphs, which Markdown cannot express. Spoilers are `||text||`; those with a
+    /// reason, and custom emoji, are written as HTML.
     public var markdown: String {
         MarkdownExporter.markdown(for: self, flavor: .editor)
     }
 
     /// The content as Markdown to send as a message `body`: readable as plain
-    /// text, with mentions written as their display text.
+    /// text, with mentions written as their display text and custom emoji as their
+    /// `:shortcode:`. Reasons of spoilers are left out.
     public var messageMarkdown: String {
         MarkdownExporter.markdown(for: self, flavor: .message)
     }

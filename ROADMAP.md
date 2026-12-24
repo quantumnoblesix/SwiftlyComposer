@@ -103,7 +103,15 @@ Goal: everything a production chat app needs around the editor — attachments, 
 - [x] `.unified` bar style: one glass capsule with flat buttons and field inside
 - [x] Suggestion provider (the bar shows the list and completes mentions, @room, commands, emoji) and a top accessory view
 
+### M8 — Richer messages
+- [x] Attachment tray: thumbnails, retry, limits, location removal, one send with a caption (`ComposerAttachmentQueue`)
+- [x] Suggestion list driven from the keyboard (arrows, Tab, Return, Escape); ⌘K and pasting a URL over text make links
+- [x] Headings, spoilers and custom emoji in the engine, HTML, Markdown and the field
+- [x] Writing Tools as one undo step, with mentions, code, links and spoilers left alone; Genmoji and stickers handed to the app
+- [x] Link previews (off until the app chooses a provider), send silently or later, on-device voice transcription
+- [x] Reduce Motion, 44-point toolbar buttons and suggestion rows that follow Dynamic Type
+
 ## Next
 - [ ] Run CI on GitHub and fix what it finds (the Linux job hasn't run yet)
-- [ ] Device testing with Japanese/Chinese keyboards and dictation
+- [ ] Device testing: Japanese/Chinese keyboards, dictation, Writing Tools, Genmoji, calls and Bluetooth microphones while recording, transcription on iOS 18
 - [ ] Keep right-to-left paragraphs from restyling per keystroke on iOS 27

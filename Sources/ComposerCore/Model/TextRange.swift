@@ -2,8 +2,8 @@
 ///
 /// The composer uses a single index space: offsets count UTF-16 code units of
 /// ``Document/renderedText``, the same units `NSString` and `UITextView` use.
-/// Paragraphs are separated by one `"\n"`, and each line break or mention
-/// counts as exactly one code unit.
+/// Paragraphs are separated by one `"\n"`, and each line break, mention or
+/// custom emoji counts as exactly one code unit.
 public struct TextRange: Hashable, Sendable, CustomStringConvertible {
     /// The lower bound. Always less than or equal to ``end``.
     public let start: Int
