@@ -156,6 +156,7 @@ DocC catalogs ship with both modules: in Xcode, choose Product › Build Documen
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch model, commit message convention and tests.
+Please report security problems privately, as [SECURITY.md](SECURITY.md) explains.
 
 ## License
 
