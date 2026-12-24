@@ -8,13 +8,17 @@ import Foundation
 @MainActor
 public final class AudioRecorder: VoiceMessageRecorder {
     private let directory: URL
-    private var recorder: AVAudioRecorder?
+    /// Records the current segment; `nil` while paused. Replaced in tests.
+    var recorder: AVAudioRecorder?
     /// Finished segments, oldest first.
     private var segments: [URL] = []
     private var finishedDuration: TimeInterval = 0
+    /// The last known length of the current segment.
+    private var segmentDuration: TimeInterval = 0
     private var levels: [Float] = []
     /// The app's own setting, put back when recording ends.
     private var allowedHapticsBefore: Bool?
+    let session = AudioSessionHold()
 
     /// - Parameter directory: Where recordings are written; the temporary directory by default.
     public init(directory: URL = FileManager.default.temporaryDirectory) {
@@ -39,16 +43,17 @@ public final class AudioRecorder: VoiceMessageRecorder {
     }
 
     public var currentTime: TimeInterval {
-        finishedDuration + (recorder?.currentTime ?? 0)
+        updateSegmentDuration()
+        return finishedDuration + segmentDuration
     }
 
     public var supportsPausing: Bool { true }
 
     public func pause() async throws -> VoiceMessage {
         finishSegment()
-        let file = try await joinSegments()
-        segments = [file]
-        return message(at: file)
+        // Other apps' audio may play until recording continues.
+        endSession()
+        return message(at: try await joinSegments())
     }
 
     public func resume() async throws {
@@ -58,12 +63,11 @@ public final class AudioRecorder: VoiceMessageRecorder {
 
     public func stop() async throws -> VoiceMessage {
         finishSegment()
+        endSession()
         guard !segments.isEmpty else { throw VoiceRecordingError.failed("Nothing is being recorded.") }
-        let file = try await joinSegments()
-        let result = message(at: file)
+        let result = message(at: try await joinSegments())
         segments = []
         finishedDuration = 0
-        endSession()
         return result
     }
 
@@ -71,6 +75,7 @@ public final class AudioRecorder: VoiceMessageRecorder {
         recorder?.stop()
         recorder?.deleteRecording()
         recorder = nil
+        segmentDuration = 0
         discardSegments()
         endSession()
     }
@@ -80,7 +85,7 @@ public final class AudioRecorder: VoiceMessageRecorder {
     /// Sets the audio session up for recording, with haptics allowed meanwhile.
     func prepareSession() throws {
         let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
         if allowedHapticsBefore == nil {
             allowedHapticsBefore = session.allowHapticsAndSystemSoundsDuringRecording
         }
@@ -88,18 +93,28 @@ public final class AudioRecorder: VoiceMessageRecorder {
         try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
     }
 
+    /// Puts the app's haptics setting back and releases the audio session.
     func endSession() {
-        let session = AVAudioSession.sharedInstance()
         if let allowedHapticsBefore {
-            try? session.setAllowHapticsAndSystemSoundsDuringRecording(allowedHapticsBefore)
+            try? AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(allowedHapticsBefore)
         }
         allowedHapticsBefore = nil
-        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        session.release()
     }
 
     private func startSegment() throws {
-        try prepareSession()
-        try AVAudioSession.sharedInstance().setActive(true)
+        do {
+            try prepareSession()
+            try session.activate()
+            recorder = try makeRecorder()
+            segmentDuration = 0
+        } catch {
+            endSession()
+            throw error
+        }
+    }
+
+    private func makeRecorder() throws -> AVAudioRecorder {
         let settings: [String: Any] = [
             AVFormatIDKey: kAudioFormatMPEG4AAC,
             AVSampleRateKey: 44_100,
@@ -109,16 +124,30 @@ public final class AudioRecorder: VoiceMessageRecorder {
         let recorder = try AVAudioRecorder(url: newFileURL(), settings: settings)
         recorder.isMeteringEnabled = true
         guard recorder.record() else {
+            recorder.deleteRecording()
             throw VoiceRecordingError.failed("The recorder could not start.")
         }
-        self.recorder = recorder
+        return recorder
+    }
+
+    /// Once the system has stopped the recorder, its time can read 0: keep the last one.
+    private func updateSegmentDuration() {
+        guard let recorder else { return }
+        segmentDuration = max(segmentDuration, recorder.currentTime)
     }
 
     private func finishSegment() {
         guard let recorder else { return }
-        finishedDuration += recorder.currentTime
+        updateSegmentDuration()
         recorder.stop()
-        segments.append(recorder.url)
+        if segmentDuration > 0 || segments.isEmpty {
+            segments.append(recorder.url)
+        } else {
+            // Paused again before anything was recorded; an empty file can't be joined.
+            recorder.deleteRecording()
+        }
+        finishedDuration += segmentDuration
+        segmentDuration = 0
         self.recorder = nil
     }
 
@@ -136,16 +165,36 @@ public final class AudioRecorder: VoiceMessageRecorder {
         directory.appendingPathComponent("voice-\(UUID().uuidString).m4a")
     }
 
-    /// Joins the segments into one file, deleting them; a single segment is returned as is.
+    /// Joins the segments into one file, which replaces them; a single segment is
+    /// returned as is. When joining fails the segments are kept, so that pausing
+    /// or stopping again retries.
     private func joinSegments() async throws -> URL {
-        guard segments.count > 1 else {
-            guard let only = segments.first else { throw VoiceRecordingError.failed("Nothing was recorded.") }
-            return only
+        let files = segments
+        guard let first = files.first else { throw VoiceRecordingError.failed("Nothing was recorded.") }
+        guard files.count > 1 else { return first }
+        var failure: (any Error)?
+        // Joining fails when the app is suspended meanwhile, and works once it is back.
+        for _ in 0..<2 {
+            let output = newFileURL()
+            failure = nil
+            do {
+                try await Self.join(files, into: output)
+            } catch {
+                failure = error
+            }
+            guard segments == files, recorder == nil else {
+                // Deleted or continued meanwhile.
+                try? FileManager.default.removeItem(at: output)
+                throw CancellationError()
+            }
+            if failure == nil {
+                for file in files { try? FileManager.default.removeItem(at: file) }
+                segments = [output]
+                return output
+            }
+            try? FileManager.default.removeItem(at: output)
         }
-        let output = newFileURL()
-        try await Self.join(segments, into: output)
-        for segment in segments { try? FileManager.default.removeItem(at: segment) }
-        return output
+        throw UnjoinedRecordingError(message: message(at: first), reason: failure?.localizedDescription)
     }
 
     /// Appends audio files one after another into an `.m4a` file.
@@ -169,6 +218,16 @@ public final class AudioRecorder: VoiceMessageRecorder {
     }
 }
 
+/// The parts of a paused recording could not be joined. ``AudioRecorder`` still
+/// has them all: it can be resumed, stopped again or cancelled.
+struct UnjoinedRecordingError: LocalizedError {
+    /// The recording as if paused, though its file only holds the first part.
+    let message: VoiceMessage
+    let reason: String?
+
+    var errorDescription: String? { reason }
+}
+
 /// Plays a recorded voice message for preview.
 @MainActor
 @Observable
@@ -178,6 +237,8 @@ final class VoicePlayer {
     private(set) var progress: Double = 0
     @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var ticker: Task<Void, Never>?
+    /// Held only while playing, so other apps' audio continues afterwards.
+    @ObservationIgnored let session = AudioSessionHold()
 
     func load(_ url: URL) {
         stop()
@@ -192,15 +253,23 @@ final class VoicePlayer {
             player.pause()
             isPlaying = false
             ticker?.cancel()
+            session.release()
         } else {
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-            try? AVAudioSession.sharedInstance().setActive(true)
+            try? session.activate()
             player.play()
             isPlaying = true
-            ticker = Task { [weak self] in
-                while !Task.isCancelled {
+            ticker?.cancel()
+            ticker = Task { [weak self, session] in
+                while true {
                     try? await Task.sleep(for: .milliseconds(33))
-                    self?.tick()
+                    guard !Task.isCancelled else { return }
+                    guard let self else {
+                        // The composer went away while playing.
+                        session.release()
+                        return
+                    }
+                    self.tick()
                 }
             }
         }
@@ -215,6 +284,7 @@ final class VoicePlayer {
     func stop() {
         player?.stop()
         ticker?.cancel()
+        session.release()
         isPlaying = false
         progress = 0
     }
@@ -224,9 +294,8 @@ final class VoicePlayer {
         if player.isPlaying {
             progress = player.duration > 0 ? player.currentTime / player.duration : 0
         } else {
-            isPlaying = false
-            progress = 0
-            ticker?.cancel()
+            // Played to the end, or interrupted.
+            stop()
         }
     }
 }
