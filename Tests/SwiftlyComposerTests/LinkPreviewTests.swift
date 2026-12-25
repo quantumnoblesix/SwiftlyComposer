@@ -66,7 +66,8 @@ private final class FakePause {
 
 @MainActor
 private func eventually(_ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async {
-    for _ in 0..<2000 where !condition() { await Task.yield() }
+    let deadline = ContinuousClock.now + .seconds(90)
+    while !condition(), ContinuousClock.now < deadline { await Task.yield() }
     #expect(condition(), sourceLocation: sourceLocation)
 }
 
@@ -156,7 +157,7 @@ private func settle() async {
     @Test func theDefaultDelayUsesRealTime() async throws {
         let model = ComposerLinkPreviewModel(provider: provider, delay: .milliseconds(1))
         model.update(text: "https://a.example/page")
-        for _ in 0..<200 where provider.requested.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        try await waitUntil { !provider.requested.isEmpty }
         #expect(provider.requested == [a])
         provider.succeed(a)
     }

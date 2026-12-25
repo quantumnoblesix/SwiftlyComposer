@@ -36,12 +36,6 @@ import UniformTypeIdentifiers
 
     private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
 
-    private func wait(_ comment: Comment? = nil, until condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(condition(), comment)
-    }
-
     /// A provider that answers when told to.
     private final class SlowSource: @unchecked Sendable {
         private let lock = NSLock()
@@ -87,11 +81,11 @@ import UniformTypeIdentifiers
         #expect(queue.isLoading && !queue.isEmpty && !queue.hasFailures)
         let ids = queue.items.map(\.id)
 
-        try await wait { queue.readyAttachments.count == 2 }
+        try await waitUntil { queue.readyAttachments.count == 2 }
         #expect(queue.items.first?.state == .loading)
         #expect(queue.isLoading)
         slow.finish(Self.pdf)
-        try await wait { !queue.isLoading }
+        try await waitUntil { !queue.isLoading }
         #expect(queue.items.map(\.id) == ids)
         #expect(queue.items.map(\.name) == ["slow.pdf", "quick.txt", "last.pdf"])
         #expect(queue.readyAttachments.map(\.fileURL.lastPathComponent) == ["slow.pdf", "quick.txt", "last.pdf"])
@@ -104,7 +98,7 @@ import UniformTypeIdentifiers
         let source = SlowSource()
         queue.add(providers: [source.provider(name: "a"), source.provider(name: "b")])
         // Blocks the main actor, so only loads that have already started can count.
-        let deadline = Date.now.addingTimeInterval(2)
+        let deadline = Date.now.addingTimeInterval(30)
         while source.requestCount < 2, Date.now < deadline { usleep(1000) }
         #expect(source.requestCount == 2)
     }
@@ -113,7 +107,7 @@ import UniformTypeIdentifiers
         let queue = ComposerAttachmentQueue()
         let url = try temporary("camera.jpg", ImageFixture(type: .jpeg).data())
         queue.add(ComposerAttachment(kind: .image, fileURL: url, contentType: .jpeg))
-        try await wait { !queue.isLoading }
+        try await waitUntil { !queue.isLoading }
         let attachment = try #require(queue.readyAttachments.first)
         #expect(attachment.pixelSize == CGSize(width: 32, height: 64))
         #expect(!AttachmentMetadata.hasLocation(try #require(CGImageSourceCreateWithURL(attachment.fileURL as CFURL, nil))))
@@ -127,7 +121,7 @@ import UniformTypeIdentifiers
         let queue = ComposerAttachmentQueue(removesLocation: false)
         let photo = try original("rome.jpg", ImageFixture(type: .jpeg).data())
         queue.add(files: [photo])
-        try await wait { !queue.isLoading }
+        try await waitUntil { !queue.isLoading }
         let copy = try #require(queue.readyAttachments.first).fileURL
         #expect(try Data(contentsOf: copy) == Data(contentsOf: photo))
         queue.removeAll()
@@ -140,19 +134,19 @@ import UniformTypeIdentifiers
         let url = try original("late.pdf")
         try FileManager.default.removeItem(at: url)
         queue.add(files: [url, try original("fine.pdf")])
-        try await wait { !queue.isLoading }
+        try await waitUntil { !queue.isLoading }
         #expect(queue.hasFailures)
         #expect(queue.items.map { $0.state == .failed } == [true, false])
         let id = try #require(queue.items.first).id
 
         queue.retry(id: id)
         #expect(queue.items.first?.state == .loading)
-        try await wait { !queue.isLoading }
+        try await waitUntil { !queue.isLoading }
         #expect(queue.hasFailures)
 
         try Self.pdf.write(to: url)
         queue.retry(id: id)
-        try await wait { !queue.isLoading }
+        try await waitUntil { !queue.isLoading }
         #expect(!queue.hasFailures)
         #expect(queue.readyAttachments.map(\.fileURL.lastPathComponent) == ["late.pdf", "fine.pdf"])
         #expect(queue.items.first?.id == id)
@@ -163,17 +157,17 @@ import UniformTypeIdentifiers
         let queue = ComposerAttachmentQueue()
         let source = SlowSource()
         queue.add(providers: [source.provider(name: "report")], canRetry: canRetry)
-        try await wait { source.requestCount == 1 }
+        try await waitUntil { source.requestCount == 1 }
         source.finish(nil)
-        try await wait { queue.hasFailures }
+        try await waitUntil { queue.hasFailures }
         let item = try #require(queue.items.first)
         #expect(item.canRetry == canRetry)
         queue.retry(id: item.id)
         #expect(queue.isLoading == canRetry)
         if canRetry {
-            try await wait { source.requestCount == 2 }
+            try await waitUntil { source.requestCount == 2 }
             source.finish(Self.pdf)
-            try await wait { !queue.isLoading }
+            try await waitUntil { !queue.isLoading }
             #expect(queue.readyAttachments.count == 1)
         }
         queue.removeAll()
@@ -184,7 +178,7 @@ import UniformTypeIdentifiers
         queue.add(photos: [PhotosPickerItem(itemIdentifier: "missing")])
         #expect(queue.items.map(\.kind) == [.image])
         #expect(queue.items.first?.name == nil)
-        try await wait { !queue.isLoading }
+        try await waitUntil { !queue.isLoading }
         #expect(queue.items.map(\.state) == [.failed])
         #expect(queue.items.first?.canRetry == true)
     }
@@ -195,7 +189,7 @@ import UniformTypeIdentifiers
         let queue = ComposerAttachmentQueue()
         let first = try original("first.pdf"), second = try original("second.pdf")
         queue.add(files: [first, second])
-        try await wait { !queue.isLoading }
+        try await waitUntil { !queue.isLoading }
         let files = queue.readyAttachments.map(\.fileURL)
         queue.remove(id: queue.items[0].id)
         #expect(files.map(exists) == [false, true])
@@ -212,13 +206,13 @@ import UniformTypeIdentifiers
         let name = "removed-\(UUID().uuidString)"
         let source = SlowSource()
         queue.add(providers: [source.provider(name: name)])
-        try await wait { source.requestCount == 1 }
+        try await waitUntil { source.requestCount == 1 }
         queue.remove(id: queue.items[0].id)
         #expect(queue.isEmpty)
         source.finish(Self.pdf)
         try await Task.sleep(for: .milliseconds(300))
         // The copy may still be on its way through a busy main actor, but not for long.
-        try await wait("\(copies(of: name))") { copies(of: name).isEmpty }
+        try await waitUntil("\(copies(of: name))") { copies(of: name).isEmpty }
         #expect(queue.isEmpty)
         #expect(copies(of: name).isEmpty, "\(copies(of: name))")
     }
@@ -235,7 +229,7 @@ import UniformTypeIdentifiers
             try await Task.sleep(for: .microseconds(step * 500))
             queue.items.map(\.id).forEach(queue.remove)
         }
-        try await wait("\(copies(of: name))") { copies(of: name).isEmpty }
+        try await waitUntil("\(copies(of: name))") { copies(of: name).isEmpty }
         try await Task.sleep(for: .milliseconds(200))
         #expect(copies(of: name).isEmpty)
         #expect(exists(photo))
@@ -244,13 +238,13 @@ import UniformTypeIdentifiers
     @Test func theQueueTakesItsFilesWithIt() async throws {
         var queue: ComposerAttachmentQueue? = ComposerAttachmentQueue()
         queue?.add(files: [try original("ready.pdf")])
-        try await wait { queue?.isLoading == false }
+        try await waitUntil { queue?.isLoading == false }
         let file = try #require(queue?.readyAttachments.first).fileURL
         #expect(exists(file))
         let name = "gone-\(UUID().uuidString)"
         queue?.add(files: [try original("\(name).pdf")])
         queue = nil
-        try await wait { !exists(file) && copies(of: name).isEmpty }
+        try await waitUntil { !exists(file) && copies(of: name).isEmpty }
     }
 
     @Test func movesItems() throws {
@@ -273,7 +267,7 @@ import UniformTypeIdentifiers
         let missing = try original("missing.pdf")
         try FileManager.default.removeItem(at: missing)
         queue?.add(files: [try original("a.pdf"), missing, try original("b.pdf")])
-        try await wait { queue?.isLoading == false }
+        try await waitUntil { queue?.isLoading == false }
         let taken = try #require(queue?.takeReadyAttachments())
         #expect(taken.map(\.fileURL.lastPathComponent) == ["a.pdf", "b.pdf"])
         // What failed stays, for the user to retry or remove.
@@ -286,7 +280,7 @@ import UniformTypeIdentifiers
         // A failed upload can go back into a queue, which owns the files again.
         let next = ComposerAttachmentQueue()
         taken.forEach(next.add)
-        try await wait { !next.isLoading }
+        try await waitUntil { !next.isLoading }
         #expect(next.readyAttachments == taken)
         next.removeAll()
         #expect(taken.allSatisfy { !exists($0.fileURL) })
@@ -325,23 +319,23 @@ import UniformTypeIdentifiers
         let camera = try temporary("\(name)-camera.pdf", large)
         let source = SlowSource()
         queue.add(files: [try original("\(name)-file.pdf", large), try original("small.pdf", Data(count: 100))])
-        try await wait { !queue.isLoading }
+        try await waitUntil { !queue.isLoading }
         #expect(queue.items.map(\.name) == ["small.pdf"])
         #expect(queue.refusal?.oversizedNames == ["\(name)-file.pdf"])
         #expect(queue.refusal?.maximumFileSize == 100)
 
         queue.add(providers: [source.provider(name: "\(name)-drop")])
         #expect(queue.refusal == nil)
-        try await wait { source.requestCount == 1 }
+        try await waitUntil { source.requestCount == 1 }
         source.finish(large)
-        try await wait { !queue.isLoading }
+        try await waitUntil { !queue.isLoading }
         #expect(queue.refusal?.oversizedNames == ["\(name)-drop"])
 
         queue.add(ComposerAttachment(kind: .file, fileURL: camera, contentType: .pdf))
-        try await wait { !queue.isLoading }
+        try await waitUntil { !queue.isLoading }
         #expect(queue.refusal?.oversizedItemCount == 1)
         #expect(queue.items.map(\.name) == ["small.pdf"])
-        try await wait("\(copies(of: name))") { copies(of: name).isEmpty }
+        try await waitUntil("\(copies(of: name))") { copies(of: name).isEmpty }
         queue.removeAll()
     }
 

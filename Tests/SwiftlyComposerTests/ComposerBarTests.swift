@@ -256,9 +256,9 @@ import UniformTypeIdentifiers
         defer { window.isHidden = true }
         window.layoutIfNeeded()
         composer.textView.insertText("@al")
-        for _ in 0..<40 where queries.isEmpty {
-            try await Task.sleep(for: .milliseconds(25))
+        try await waitUntil {
             window.layoutIfNeeded()
+            return !queries.isEmpty
         }
         #expect(queries.last == "al")
     }
@@ -574,7 +574,7 @@ import UniformTypeIdentifiers
             if modes.count == 1 { throw Offline() }
         }
         func settle() async throws {
-            for _ in 0..<80 where composer.isSendingVoiceMessage { try await Task.sleep(for: .milliseconds(10)) }
+            try await waitUntil { !composer.isSendingVoiceMessage }
         }
         await composer.startVoiceRecording()
         await composer.stopAndSendVoiceRecording()
@@ -621,7 +621,7 @@ import UniformTypeIdentifiers
         let provider = NSItemProvider(item: png as NSData, typeIdentifier: UTType.png.identifier)
         let receive = try #require(bar.onAttachments { received = $0 }.attachmentReceiver)
         receive([provider])
-        for _ in 0..<100 where received.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        try await waitUntil { !received.isEmpty }
         #expect(received.map(\.kind) == [.image])
 
         var providers = 0

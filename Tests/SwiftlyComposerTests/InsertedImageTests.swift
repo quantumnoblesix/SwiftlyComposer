@@ -152,16 +152,12 @@ import UniformTypeIdentifiers
         return provider
     }
 
-    private func wait(until condition: () -> Bool) async throws {
-        for _ in 0..<100 where !condition() { try await Task.sleep(for: .milliseconds(20)) }
-    }
-
     @Test func pastedStickersReachTheHandler() async throws {
         let (composer, images) = makeReceiving()
         let providers = [provider(.png, Self.png)]
         #expect(composer.textView.canPaste(providers))
         composer.textView.paste(itemProviders: providers)
-        try await wait { !images().isEmpty }
+        try await waitUntil { !images().isEmpty }
         #expect(images().map(\.data) == [Self.png])
         #expect(images().first?.description == "cat")
         expectClean(composer, "")

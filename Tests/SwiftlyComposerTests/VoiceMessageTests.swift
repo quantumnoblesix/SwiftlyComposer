@@ -112,9 +112,7 @@ private final class StubAudioRecorder: AVAudioRecorder, @unchecked Sendable {
         composer.maximumVoiceMessageDuration = 1
         await composer.startVoiceRecording()
         recorder.time = 2
-        for _ in 0..<40 where composer.voiceState == .recording {
-            try await Task.sleep(for: .milliseconds(50))
-        }
+        try await waitUntil { composer.voiceState != .recording }
         guard case .preview = composer.voiceState else {
             Issue.record("expected the recording to stop at the limit, got \(composer.voiceState)")
             return
@@ -276,9 +274,7 @@ private final class StubAudioRecorder: AVAudioRecorder, @unchecked Sendable {
         composer.onSend = { sent.append($0) }
         await composer.startVoiceRecording()
         composer.send()
-        for _ in 0..<40 where sent.isEmpty {
-            try await Task.sleep(for: .milliseconds(25))
-        }
+        try await waitUntil { !sent.isEmpty }
         #expect(sent.count == 1)
         #expect(composer.voiceState == .idle)
     }
@@ -407,12 +403,6 @@ private final class StubAudioRecorder: AVAudioRecorder, @unchecked Sendable {
         NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
     }
 
-    private func wait(until condition: () -> Bool) async throws {
-        for _ in 0..<80 where !condition() {
-            try await Task.sleep(for: .milliseconds(25))
-        }
-    }
-
     private func isPaused(_ composer: ComposerViewModel) -> Bool {
         if case .paused = composer.voiceState { true } else { false }
     }
@@ -434,7 +424,7 @@ private final class StubAudioRecorder: AVAudioRecorder, @unchecked Sendable {
         await composer.startVoiceRecording()
         recorder.time = 2
         interrupt()
-        try await wait { isPaused(composer) }
+        try await waitUntil { isPaused(composer) }
         guard case .paused(let message) = composer.voiceState else {
             Issue.record("expected a pause, got \(composer.voiceState)")
             return
@@ -453,7 +443,7 @@ private final class StubAudioRecorder: AVAudioRecorder, @unchecked Sendable {
         composer.voiceRecorder = pausingRecorder()
         await composer.startVoiceRecording()
         enterBackground()
-        try await wait { isPaused(composer) }
+        try await waitUntil { isPaused(composer) }
         #expect(isPaused(composer))
         composer.deleteVoiceRecording()
     }
@@ -476,7 +466,7 @@ private final class StubAudioRecorder: AVAudioRecorder, @unchecked Sendable {
         composer.voiceRecorder = recorder
         await composer.startVoiceRecording()
         interrupt()
-        try await wait { isPreview(composer) }
+        try await waitUntil { isPreview(composer) }
         #expect(isPreview(composer))
         #expect(recorder.stopped)
         #expect(!composer.isVoiceRecordingLocked)
@@ -491,7 +481,7 @@ private final class StubAudioRecorder: AVAudioRecorder, @unchecked Sendable {
         composer.isVoiceHoldShown = true
         #expect(!composer.isVoiceRecordingHandsFree)
         interrupt()
-        try await wait { isPaused(composer) }
+        try await waitUntil { isPaused(composer) }
         await composer.resumeVoiceRecording()
         #expect(composer.voiceState == .recording)
         #expect(composer.isVoiceRecordingHandsFree)
@@ -499,7 +489,7 @@ private final class StubAudioRecorder: AVAudioRecorder, @unchecked Sendable {
 
         // The resumed recording is watched, too.
         interrupt()
-        try await wait { isPaused(composer) }
+        try await waitUntil { isPaused(composer) }
         #expect(isPaused(composer))
         composer.deleteVoiceRecording()
     }
@@ -515,7 +505,7 @@ private final class StubAudioRecorder: AVAudioRecorder, @unchecked Sendable {
         recorder.whilePausing = { await composer.sendHeldVoiceRecording() }
         await composer.startVoiceRecording()
         interrupt()
-        try await wait { isPaused(composer) }
+        try await waitUntil { isPaused(composer) }
         await composer.sendHeldVoiceRecording()
         #expect(isPaused(composer))
         #expect(sent == 0)
@@ -551,7 +541,7 @@ private final class StubAudioRecorder: AVAudioRecorder, @unchecked Sendable {
         await composer.startVoiceRecording()
         interrupt()
         enterBackground()
-        try await wait { isPaused(composer) }
+        try await waitUntil { isPaused(composer) }
         #expect(isPaused(composer))
         #expect(recorder.paused == 1)
         #expect(!recorder.cancelled)
@@ -692,7 +682,7 @@ private final class StubAudioRecorder: AVAudioRecorder, @unchecked Sendable {
         // Played to the end.
         player.load(url)
         player.togglePlayback()
-        try await wait { !player.isPlaying }
+        try await waitUntil { !player.isPlaying }
         #expect(changes == [true, false, true, false])
     }
 }
