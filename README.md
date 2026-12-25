@@ -6,7 +6,7 @@ It has everything a chat app needs around its text field: inline and block forma
 mentions, suggestions, slash commands, attachments, voice messages, HTML and Markdown output,
 and a complete SwiftUI message bar. See [ROADMAP.md](ROADMAP.md) for the plan and progress.
 
-> **Status:** 0.3.0. While the version is 0.x, minor versions may change the API.
+> **Status:** 0.3.1. While the version is 0.x, minor versions may change the API.
 > See [CHANGELOG.md](CHANGELOG.md).
 
 ## Installation
@@ -17,7 +17,7 @@ In Xcode, choose File › Add Package Dependencies and enter
 ```swift
 dependencies: [
     // While the version is 0.x, minor versions may change the API.
-    .package(url: "https://github.com/quantumnoblesix/SwiftlyComposer.git", .upToNextMinor(from: "0.3.0")),
+    .package(url: "https://github.com/quantumnoblesix/SwiftlyComposer.git", .upToNextMinor(from: "0.3.1")),
 ],
 targets: [
     .target(name: "MyApp", dependencies: [

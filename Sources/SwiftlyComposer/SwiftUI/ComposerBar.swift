@@ -398,88 +398,102 @@ public struct ComposerBar: View {
     public var body: some View {
         let _ = connectHandlers()
         let theme = viewModel.resolvedTheme
+        AnyView(content(theme: theme))
+            .photosPicker(isPresented: $isPhotoPickerPresented, selection: $photoSelection, maxSelectionCount: maximumPhotoCount, matching: .any(of: [.images, .videos]))
+            .onChange(of: photoSelection) {
+                let items = photoSelection
+                guard !items.isEmpty else { return }
+                photoSelection = []
+                if let queue = viewModel.attachmentQueue {
+                    queue.add(photos: items)
+                    return
+                }
+                Task {
+                    let attachments = await AttachmentLoader.load(items)
+                    if !attachments.isEmpty { onAttachments?(attachments) }
+                }
+            }
+            .fileImporter(isPresented: $isFileImporterPresented, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+                if case .success(let urls) = result {
+                    if let queue = viewModel.attachmentQueue {
+                        queue.add(files: urls)
+                        return
+                    }
+                    let attachments = AttachmentLoader.load(urls)
+                    if !attachments.isEmpty { onAttachments?(attachments) }
+                }
+            }
+            .fullScreenCover(isPresented: $isCameraPresented) {
+                CameraPicker { attachment in
+                    isCameraPresented = false
+                    guard let attachment else { return }
+                    if let queue = viewModel.attachmentQueue { queue.add(attachment) } else { onAttachments?([attachment]) }
+                }
+                .ignoresSafeArea()
+            }
+            .alert(
+                theme.strings.recordVoice,
+                isPresented: Binding(get: { viewModel.voiceError != nil }, set: { if !$0 { viewModel.voiceError = nil } })
+            ) {
+                if viewModel.voiceError == .permissionDenied, let settings = URL(string: UIApplication.openSettingsURLString) {
+                    Button(theme.strings.openSettings) { openURL(settings) }
+                }
+                Button(theme.strings.cancel, role: .cancel) {}
+            } message: {
+                Text(errorMessage(theme.strings))
+            }
+            .alert(
+                theme.strings.attachments.refusalTitle,
+                isPresented: Binding(get: { viewModel.attachmentQueue?.refusal != nil }, set: { if !$0 { viewModel.attachmentQueue?.refusal = nil } }),
+                presenting: viewModel.attachmentQueue?.refusal
+            ) { _ in
+                Button(theme.strings.ok, role: .cancel) {}
+            } message: {
+                Text(theme.strings.attachments.message(for: $0))
+            }
+            .sheet(item: $linkSheet) { sheet in
+                ComposerLinkEditor(viewModel: viewModel, action: sheet.action)
+                    .presentationDetents([.medium])
+            }
+    }
+
+    // MARK: - Parts
+
+    // The type of each part is erased. The bar's full type is otherwise nested so deeply that
+    // creating it overflows the main thread's 1 MB stack on a device. The simulator's stack is
+    // larger and hides this.
+
+    private func content(theme: ComposerTheme) -> some View {
         VStack(spacing: theme.metrics.spacing) {
-                if let suggestion = viewModel.suggestion, let suggestions {
-                    suggestions(suggestion)
-                } else if viewModel.suggestion != nil, suggestionProvider != nil, !viewModel.sync.suggestionNavigator.items.isEmpty {
-                    let navigator = viewModel.sync.suggestionNavigator
-                    ComposerSuggestionList(items: navigator.items, theme: theme, highlightedID: navigator.highlightedItem?.id) {
-                        viewModel.completeSuggestion(with: $0)
-                    }
-                    .transition(.composerRise(reduceMotion: reduceMotion))
+            if let suggestion = viewModel.suggestion, let suggestions {
+                suggestions(suggestion)
+            } else if viewModel.suggestion != nil, suggestionProvider != nil, !viewModel.sync.suggestionNavigator.items.isEmpty {
+                let navigator = viewModel.sync.suggestionNavigator
+                ComposerSuggestionList(items: navigator.items, theme: theme, highlightedID: navigator.highlightedItem?.id) {
+                    viewModel.completeSuggestion(with: $0)
                 }
-                if let topAccessory {
-                    topAccessory()
-                }
-                let isHandsFree = viewModel.isVoiceRecordingHandsFree
-                // The microphone is only offered while the field is empty, so
-                // hands-free recording can take the field's place.
-                if isHandsFree {
-                    VStack(spacing: theme.metrics.spacing) {
-                        if viewModel.mode != .newMessage {
-                            headerView(theme: theme)
-                                .disabled(viewModel.isSendingVoiceMessage)
-                                .padding(theme.isUnified ? 0 : 6)
-                                .composerSurface(theme.partSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        }
-                        VoiceSessionView(
-                            viewModel: viewModel,
-                            customWaveform: customWaveform,
-                            capsuleAccessory: voiceRecordingAccessory,
-                            sendOptions: sendOptions,
-                            sendButton: { sendButton(for: $0, theme: theme) },
-                            morph: morph
-                        )
-                    }
-                    .composerContainer(theme, morph: morph)
+                .transition(.composerRise(reduceMotion: reduceMotion))
+            }
+            if let topAccessory {
+                topAccessory()
+            }
+            let isHandsFree = viewModel.isVoiceRecordingHandsFree
+            // The microphone is only offered while the field is empty, so
+            // hands-free recording can take the field's place.
+            if isHandsFree {
+                AnyView(handsFreeRow(theme: theme))
                     // Leaving, the old content clears quickly while the surface morphs back.
                     .transition(.asymmetric(insertion: .opacity, removal: .opacity.animation(.easeOut(duration: 0.12))))
-                } else {
-                    // The field keeps one place in this tree in both arrangements, so its
-                    // text view (and the keyboard) survive the switch.
-                    let isWide = isTextFullWidth
-                    HStack(alignment: .bottom, spacing: theme.metrics.spacing) {
-                        if !isWide {
-                            leadingButtons(theme: theme)
-                        }
-                        field(theme: theme, showsAccessories: !isWide)
-                        if !isWide {
-                            trailingButtons(theme: theme)
-                        }
-                    }
-                    .overlay(alignment: .bottom) {
-                        if isWide {
-                            // Long text in the shared surface: it takes the full width, and the
-                            // buttons line the bottom edge in room kept below the text.
-                            HStack(alignment: .bottom, spacing: theme.metrics.spacing) {
-                                HStack(alignment: .center, spacing: theme.metrics.spacing) {
-                                    leadingButtons(theme: theme)
-                                    fieldAccessory(.leading)
-                                }
-                                Spacer(minLength: 0)
-                                HStack(alignment: .center, spacing: theme.metrics.spacing) {
-                                    fieldAccessory(.trailing)
-                                    if attachmentPlacement == .insideField(.trailing) {
-                                        accessoryButton(theme: theme)
-                                    }
-                                    trailingButtons(theme: theme)
-                                }
-                            }
-                            .transition(.opacity)
-                        }
-                    }
-                    .composerContainer(theme, morph: morph)
-                    .onChange(of: isWide, initial: true) {
-                        viewModel.setBottomButtonRow(isWide ? theme.metrics.buttonSize - fieldPadding(theme).bottom : 0)
-                    }
+            } else {
+                AnyView(fieldRow(theme: theme))
                     .transition(.opacity)
+            }
+            if viewModel.isFormattingToolbarVisible, !viewModel.isPlainTextMode {
+                ComposerFormattingToolbar(viewModel: viewModel, actions: formattingActions) {
+                    viewModel.isFormattingToolbarVisible = false
                 }
-                if viewModel.isFormattingToolbarVisible, !viewModel.isPlainTextMode {
-                    ComposerFormattingToolbar(viewModel: viewModel, actions: formattingActions) {
-                        viewModel.isFormattingToolbarVisible = false
-                    }
-                    .transition(.composerRise(reduceMotion: reduceMotion))
-                }
+                .transition(.composerRise(reduceMotion: reduceMotion))
+            }
         }
         .overlay {
             if isDropTargeted {
@@ -525,65 +539,72 @@ public struct ComposerBar: View {
             let items = await suggestionProvider(suggestion)
             if !Task.isCancelled { navigator.setItems(items, for: suggestion) }
         }
-        .photosPicker(isPresented: $isPhotoPickerPresented, selection: $photoSelection, maxSelectionCount: maximumPhotoCount, matching: .any(of: [.images, .videos]))
-        .onChange(of: photoSelection) {
-            let items = photoSelection
-            guard !items.isEmpty else { return }
-            photoSelection = []
-            if let queue = viewModel.attachmentQueue {
-                queue.add(photos: items)
-                return
+    }
+
+    /// The controls of a hands-free recording, in place of the field.
+    private func handsFreeRow(theme: ComposerTheme) -> some View {
+        VStack(spacing: theme.metrics.spacing) {
+            if viewModel.mode != .newMessage {
+                headerView(theme: theme)
+                    .disabled(viewModel.isSendingVoiceMessage)
+                    .padding(theme.isUnified ? 0 : 6)
+                    .composerSurface(theme.partSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
-            Task {
-                let attachments = await AttachmentLoader.load(items)
-                if !attachments.isEmpty { onAttachments?(attachments) }
+            VoiceSessionView(
+                viewModel: viewModel,
+                customWaveform: customWaveform,
+                capsuleAccessory: voiceRecordingAccessory,
+                sendOptions: sendOptions,
+                sendButton: { sendButton(for: $0, theme: theme) },
+                morph: morph
+            )
+        }
+        .composerContainer(theme, morph: morph)
+    }
+
+    /// The field with its buttons. The field keeps one place in this tree in both
+    /// arrangements, so its text view (and the keyboard) survive the switch.
+    private func fieldRow(theme: ComposerTheme) -> some View {
+        let isWide = isTextFullWidth
+        return HStack(alignment: .bottom, spacing: theme.metrics.spacing) {
+            if !isWide {
+                leadingButtons(theme: theme)
+            }
+            field(theme: theme, showsAccessories: !isWide)
+            if !isWide {
+                trailingButtons(theme: theme)
             }
         }
-        .fileImporter(isPresented: $isFileImporterPresented, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result {
-                if let queue = viewModel.attachmentQueue {
-                    queue.add(files: urls)
-                    return
-                }
-                let attachments = AttachmentLoader.load(urls)
-                if !attachments.isEmpty { onAttachments?(attachments) }
+        .overlay(alignment: .bottom) {
+            if isWide {
+                AnyView(wideButtonRow(theme: theme))
+                    .transition(.opacity)
             }
         }
-        .fullScreenCover(isPresented: $isCameraPresented) {
-            CameraPicker { attachment in
-                isCameraPresented = false
-                guard let attachment else { return }
-                if let queue = viewModel.attachmentQueue { queue.add(attachment) } else { onAttachments?([attachment]) }
-            }
-            .ignoresSafeArea()
-        }
-        .alert(
-            theme.strings.recordVoice,
-            isPresented: Binding(get: { viewModel.voiceError != nil }, set: { if !$0 { viewModel.voiceError = nil } })
-        ) {
-            if viewModel.voiceError == .permissionDenied, let settings = URL(string: UIApplication.openSettingsURLString) {
-                Button(theme.strings.openSettings) { openURL(settings) }
-            }
-            Button(theme.strings.cancel, role: .cancel) {}
-        } message: {
-            Text(errorMessage(theme.strings))
-        }
-        .alert(
-            theme.strings.attachments.refusalTitle,
-            isPresented: Binding(get: { viewModel.attachmentQueue?.refusal != nil }, set: { if !$0 { viewModel.attachmentQueue?.refusal = nil } }),
-            presenting: viewModel.attachmentQueue?.refusal
-        ) { _ in
-            Button(theme.strings.ok, role: .cancel) {}
-        } message: {
-            Text(theme.strings.attachments.message(for: $0))
-        }
-        .sheet(item: $linkSheet) { sheet in
-            ComposerLinkEditor(viewModel: viewModel, action: sheet.action)
-                .presentationDetents([.medium])
+        .composerContainer(theme, morph: morph)
+        .onChange(of: isWide, initial: true) {
+            viewModel.setBottomButtonRow(isWide ? theme.metrics.buttonSize - fieldPadding(theme).bottom : 0)
         }
     }
 
-    // MARK: - Parts
+    /// For long text in the shared surface: it takes the full width, and the buttons line
+    /// the bottom edge in room kept below the text.
+    private func wideButtonRow(theme: ComposerTheme) -> some View {
+        HStack(alignment: .bottom, spacing: theme.metrics.spacing) {
+            HStack(alignment: .center, spacing: theme.metrics.spacing) {
+                leadingButtons(theme: theme)
+                fieldAccessory(.leading)
+            }
+            Spacer(minLength: 0)
+            HStack(alignment: .center, spacing: theme.metrics.spacing) {
+                fieldAccessory(.trailing)
+                if attachmentPlacement == .insideField(.trailing) {
+                    accessoryButton(theme: theme)
+                }
+                trailingButtons(theme: theme)
+            }
+        }
+    }
 
     /// Lets the field and buttons turn into the recording controls; off with Reduce Motion.
     private var morph: Namespace.ID? { reduceMotion ? nil : morphNamespace }
@@ -675,8 +696,12 @@ public struct ComposerBar: View {
     }
 
     /// The "+" menu, the formatting toggle when that's the only action, or the app's own button.
+    private func accessoryButton(theme: ComposerTheme) -> AnyView {
+        AnyView(accessoryButtonContent(theme: theme))
+    }
+
     @ViewBuilder
-    private func accessoryButton(theme: ComposerTheme) -> some View {
+    private func accessoryButtonContent(theme: ComposerTheme) -> some View {
         let actions = visibleActions
         if let customLeadingButton {
             customLeadingButton()
@@ -731,8 +756,12 @@ public struct ComposerBar: View {
         }
     }
 
+    private func leadingButtons(theme: ComposerTheme) -> AnyView {
+        AnyView(leadingButtonsContent(theme: theme))
+    }
+
     @ViewBuilder
-    private func leadingButtons(theme: ComposerTheme) -> some View {
+    private func leadingButtonsContent(theme: ComposerTheme) -> some View {
         if attachmentPlacement == .leading, !isHoldingToRecord {
             accessoryButton(theme: theme)
                 .composerMorph(.leading, in: morph)
@@ -742,8 +771,12 @@ public struct ComposerBar: View {
         }
     }
 
+    private func trailingButtons(theme: ComposerTheme) -> AnyView {
+        AnyView(trailingButtonsContent(theme: theme))
+    }
+
     @ViewBuilder
-    private func trailingButtons(theme: ComposerTheme) -> some View {
+    private func trailingButtonsContent(theme: ComposerTheme) -> some View {
         if let trailingAccessory, isTrailingAccessoryShown {
             trailingAccessory.content()
                 .transition(.composerPop(0.3, reduceMotion: reduceMotion))
@@ -762,7 +795,11 @@ public struct ComposerBar: View {
         return viewModel.textHeight(forWidth: besideButtonsTextWidth) > viewModel.style.font.lineHeight * 1.7
     }
 
-    private func field(theme: ComposerTheme, showsAccessories: Bool = true) -> some View {
+    private func field(theme: ComposerTheme, showsAccessories: Bool) -> AnyView {
+        AnyView(fieldContent(theme: theme, showsAccessories: showsAccessories))
+    }
+
+    private func fieldContent(theme: ComposerTheme, showsAccessories: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if showsExpandHandle, !isHoldingToRecord {
                 @Bindable var viewModel = viewModel
@@ -829,8 +866,12 @@ public struct ComposerBar: View {
         }
     }
 
+    private func headerView(theme: ComposerTheme) -> AnyView {
+        AnyView(headerViewContent(theme: theme))
+    }
+
     @ViewBuilder
-    private func headerView(theme: ComposerTheme) -> some View {
+    private func headerViewContent(theme: ComposerTheme) -> some View {
         if viewModel.mode != .newMessage {
             if let header {
                 header(viewModel.mode)
@@ -874,8 +915,12 @@ public struct ComposerBar: View {
         fieldAccessories[edge].map(isShown) == true
     }
 
+    private func fieldAccessory(_ edge: ComposerAccessoryPlacement.Edge) -> AnyView {
+        AnyView(fieldAccessoryContent(edge))
+    }
+
     @ViewBuilder
-    private func fieldAccessory(_ edge: ComposerAccessoryPlacement.Edge) -> some View {
+    private func fieldAccessoryContent(_ edge: ComposerAccessoryPlacement.Edge) -> some View {
         if let accessory = fieldAccessories[edge], isShown(accessory) {
             accessory.content()
                 .transition(.composerPop(0.5, reduceMotion: reduceMotion))
