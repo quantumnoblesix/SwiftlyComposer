@@ -3,6 +3,10 @@
 All notable changes to this project are documented here. The project follows
 [Semantic Versioning](https://semver.org); while the version is 0.x, minor versions may change the API.
 
+## 0.3.1 — 2026-12-25
+
+- Fixed a crash on devices when `ComposerBar` appears: creating the bar's view type overflowed the main thread's stack. It now takes about a fifth of the stack it did.
+
 ## 0.3.0 — 2026-12-25
 
 ### Replies, edits and drafts
